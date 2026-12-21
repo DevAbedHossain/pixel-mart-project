@@ -17,6 +17,6 @@
 
 ## Cross-module rules
 1. A module changes another module's data only by calling that module's service (e.g. M3 calls `users.setRole()`), never its model directly.
-2. Shared middleware (`authenticate`, `requireRole`, `validate`) lives in `server/src/middleware`; modules don't reimplement it.
+2. Shared middleware (`authenticate`, `requireRole`, `validate`) lives in `api/src/middleware`; modules don't reimplement it.
 3. External services (payment, storage, AI) are wrapped in adapters in `lib/` or the module, so a provider decision (D-04, D-11, D-12) changes one file.
 4. Which data each module owns maps to the six collections only after **D-09**.

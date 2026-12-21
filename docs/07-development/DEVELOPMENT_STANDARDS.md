@@ -1,7 +1,7 @@
 # PixelMart – Development Standards
 
 > **Purpose:** How code is written, reviewed and committed.
-> **Scope:** `client/` and `server/`. **Status:** `REC`. Tool names (linter, formatter) are fixed after D-01; commit-count or submission rules from the brief (D-13) override this.
+> **Scope:** `client/` and `api/`. **Status:** `REC`. Tool names (linter, formatter) are fixed after D-01; commit-count or submission rules from the brief (D-13) override this.
 
 ## 1. Git
 | Item | Standard |

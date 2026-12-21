@@ -7,7 +7,7 @@
 | ID | Decision needed | Options | Blocks | Owner | Priority |
 |----|-----------------|---------|--------|-------|----------|
 | **D-09** | **Which six collections are mandatory** (C-03) | From the brief | All of 04-database, schemas, indexes, data-dependent APIs | Brief | **BLOCKING** |
-| D-01 | Tech stack: frontend, backend, database engine, auth provider, UI library | From the brief ("collections" suggests a document database; not confirmed) | Project structure, env config, auth details | Brief | **BLOCKING** for implementation |
+| D-01 | Tech stack, **remaining part**: frontend framework, auth provider, UI library (backend decided, see §2) | From the brief | Client scaffold, auth details | Brief / owner | **BLOCKING** for client |
 | D-02 | Full feature list; mandatory / optional / challenge split; search and filter scope | From the brief | Scope, AC-11, discovery APIs | Brief | High |
 | D-03 | How a user becomes a seller | Self-serve · Admin approval | M3, onboarding API | Owner | High |
 | D-04 | Payment: provider; cart vs single item; currency; test or live mode; repeat and self purchase; refunds | From the brief / owner | M6, checkout API, BR-10 | Owner | High |
@@ -24,12 +24,12 @@
 ## 2. Resolved Decisions
 | ID | Decision | Date | Source |
 |----|----------|------|--------|
-| — | None yet | | |
+| D-01 (backend) | Backend: Node.js + Express 5 + TypeScript, MongoDB via the official driver, Zod validation, Vitest + Supertest; backend folder renamed `server/` → `api/` | 2026-12-21 | Project owner (to re-verify against the brief) |
 
 ## 3. Architecture Decision Records (`REC`, status: Proposed)
 | ADR | Decision | Reason | Depends on |
 |-----|----------|--------|------------|
-| ADR-01 | Single-page frontend in `client/` talks to a JSON REST API in `server/` under `/api/v1` | Matches the confirmed client/server split (C-01) | D-01 |
+| ADR-01 | Single-page frontend in `client/` talks to a JSON REST API in `api/` under `/api/v1` | Matches the confirmed client/server split (C-01) | D-01 |
 | ADR-02 | The server is the only authority for identity, roles, ownership, prices and payment status | Client code can be modified by users | — |
 | ADR-03 | Sessions use a server-issued token in an `httpOnly`, `Secure`, `SameSite` cookie; if an external auth provider is used, the server verifies its token and issues its own session | Keeps tokens out of JavaScript (XSS) | D-01 |
 | ADR-04 | Orders become `paid` only via server-side verification with the payment provider (webhook or server call); checkout requires an idempotency key | Prevents fake confirmations and duplicates | D-04 |

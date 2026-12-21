@@ -9,8 +9,8 @@
 - [ ] T-003 Record D-01, D-02 in ARCHITECTURE_DECISIONS · S
 
 ## P1 Foundation
-- [ ] T-101 Scaffold `server/` per PROJECT_STRUCTURE · M · *blocked D-01*
-- [ ] T-102 Scaffold `client/` with layouts and router · M · *blocked D-01*
+- [ ] T-101 Scaffold `api/` per PROJECT_STRUCTURE · M (folder layout done 2026-12-21; packages, config and code not yet)
+- [ ] T-102 Scaffold `client/` with layouts and router · M · *blocked D-01 (frontend)*
 - [ ] T-103 Config loader with env validation · S
 - [ ] T-104 Error handler, `AppError`, request ID, logger · S
 - [ ] T-105 Design tokens and base components (Button, fields, Toast, Skeleton, EmptyState, ErrorState) · M · *blocked D-08*

@@ -10,7 +10,7 @@
 | `staging` | Pre-release checks | Separate database | Test mode |
 | `production` | Live | Production database | Per D-04 (test or live) |
 
-## 2. Server Variables (`server/.env`, never committed)
+## 2. Server Variables (`api/.env`, never committed)
 | Variable | Example | Required | Notes |
 |----------|---------|----------|-------|
 | `NODE_ENV` or equivalent | `production` | yes | Runtime per D-01 |
@@ -40,7 +40,7 @@
 **Rule:** client variables are visible to anyone. No secret ever goes in the client.
 
 ## 4. Practices
-- Commit `server/.env.example` and `client/.env.example` with names only, no values.
+- Commit `api/.env.example` and `client/.env.example` with names only, no values.
 - `.env*` (except examples) in `.gitignore`.
 - The server validates all required variables at startup and exits with a clear message if one is missing.
 - Production secrets are stored in the hosting platform's secret settings (D-13), not in files.

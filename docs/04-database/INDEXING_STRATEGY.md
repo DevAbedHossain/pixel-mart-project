@@ -20,5 +20,5 @@ Add filter fields (category, price range) only after D-02 confirms them.
 
 ## 2. Rules
 - Every unique rule in BUSINESS_RULES is backed by a unique index, not only by application code.
-- Indexes are created by a script in `server/src/db/` and run on deploy (DEPLOYMENT_PLAN).
+- Indexes are created by a script in `api/src/db/` and run on deploy (DEPLOYMENT_PLAN).
 - Check slow queries in staging before adding more indexes.

@@ -6,8 +6,8 @@
 ## 1. Levels
 | Level | Target | Focus | Where |
 |-------|--------|-------|-------|
-| Unit | Services, utilities (money, slug, validators) | Business rules BR-xx | `server/tests`, `client` feature folders |
-| Integration (API) | Endpoints with a test database | Auth, roles, ownership, validation, status codes | `server/tests` |
+| Unit | Services, utilities (money, slug, validators) | Business rules BR-xx | `api/tests`, `client` feature folders |
+| Integration (API) | Endpoints with a test database | Auth, roles, ownership, validation, status codes | `api/tests` |
 | Component | Key UI components | States: loading, empty, error | `client` |
 | End-to-end | Real browser against staging | UF-01 to UF-06 | Separate e2e folder |
 | Manual | Responsive, accessibility | NFR-P03, NFR-P04 | Checklist below |

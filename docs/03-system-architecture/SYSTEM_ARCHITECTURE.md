@@ -17,7 +17,7 @@ graph LR
 ```
 
 ## 2. Responsibilities
-| Concern | Frontend (`client/`) | Backend (`server/`) |
+| Concern | Frontend (`client/`) | Backend (`api/`) |
 |---------|----------------------|---------------------|
 | Rendering, routing, page states | ✅ | — |
 | Input validation | For user feedback only | **Authoritative** (DATA_VALIDATION_RULES) |

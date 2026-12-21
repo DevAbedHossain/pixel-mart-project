@@ -4,6 +4,6 @@ Project documentation lives in [docs/](docs/). Start with [PROJECT_OVERVIEW.md](
 
 ## Structure
 - `client/`: front-end application
-- `server/`: back-end application
+- `api/`: back-end application
 - `docs/`: pre-development documentation (01 discovery → 08 deployment)
 - `reference/`: the original assignment brief ([assignment-requirements.md](reference/assignment-requirements.md))

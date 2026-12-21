@@ -1,7 +1,7 @@
 # PixelMart – API Standards
 
 > **Purpose:** Conventions every endpoint follows.
-> **Scope:** `server/` HTTP API. **Status:** `REC` (ADR-01).
+> **Scope:** `api/` HTTP API. **Status:** `REC` (ADR-01).
 
 ## 1. Basics
 | Item | Standard |

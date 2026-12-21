@@ -29,6 +29,6 @@ flowchart LR
 | Deploy production | After E2E (manual approval `REC`) | — |
 
 ## 3. Rules
-- `client/` and `server/` jobs run only when their folder changed (path filters).
+- `client/` and `api/` jobs run only when their folder changed (path filters).
 - CI uses its own test database and provider test keys stored as CI secrets.
 - No deploy from a branch other than `main`.

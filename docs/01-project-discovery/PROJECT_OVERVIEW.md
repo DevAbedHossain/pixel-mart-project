@@ -40,7 +40,7 @@ Full permission matrix: [USER_ROLES_AND_PERMISSIONS.md](USER_ROLES_AND_PERMISSIO
 ## 5. Constraints
 | ID | Constraint | Label |
 |----|------------|-------|
-| C-01 | Separate `client/` (frontend) and `server/` (backend) applications | `REQ` |
+| C-01 | Separate `client/` (frontend) and `api/` (backend) applications | `REQ` |
 | C-02 | No application code before documentation is approved | `REQ` |
 | C-03 | **Exactly six database collections** (mandatory). Which six is not defined | `REQ` · `BLOCKING D-09` |
 | C-04 | Tech stack, auth provider, hosting, deadline | `OPEN D-01`, `D-13` |
@@ -50,7 +50,7 @@ Full permission matrix: [USER_ROLES_AND_PERMISSIONS.md](USER_ROLES_AND_PERMISSIO
 | Path | Purpose |
 |------|---------|
 | `client/` | Frontend application (not started) |
-| `server/` | Backend application (not started) |
+| `api/` | Backend application: folder layout only (Express 5 + TypeScript + MongoDB, no code yet) |
 | `docs/` | This documentation package |
 | `reference/` | Original assignment brief (source of truth) |
 
