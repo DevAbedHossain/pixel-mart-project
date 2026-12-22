@@ -9,9 +9,9 @@
 - [ ] T-003 Record D-01, D-02 in ARCHITECTURE_DECISIONS · S
 
 ## P1 Foundation
-- [ ] T-101 Scaffold `api/` per PROJECT_STRUCTURE · M (folder layout done 2026-12-21; packages, config and code not yet)
+- [x] T-101 Scaffold `api/` per PROJECT_STRUCTURE · M (done 2026-12-22: runs, connects to MongoDB, EP-25 health)
 - [ ] T-102 Scaffold `client/` with layouts and router · M · *blocked D-01 (frontend)*
-- [ ] T-103 Config loader with env validation · S
+- [x] T-103 Config loader (`src/config/env.ts`) · S
 - [ ] T-104 Error handler, `AppError`, request ID, logger · S
 - [ ] T-105 Design tokens and base components (Button, fields, Toast, Skeleton, EmptyState, ErrorState) · M · *blocked D-08*
 - [ ] T-106 CI pipeline (lint, test, build, secret scan) · S · *blocked D-13*

@@ -1,0 +1,22 @@
+import app from './app.ts';
+import { connectToMongoDB, disconnectFromMongoDB } from './config/db.ts';
+import { env } from './config/env.ts';
+
+// Connect first so no request reaches a handler before MongoDB is ready;
+// exit if the database is unreachable instead of serving errors.
+try {
+    await connectToMongoDB();
+    console.log('You successfully connected to MongoDB!');
+    app.listen(env.port, () => console.log(`PixelMart API listening on port ${env.port}`));
+} catch (err) {
+    console.error('Could not connect to MongoDB:', err instanceof Error ? err.message : err);
+    process.exit(1);
+}
+
+const shutdown = async () => {
+    await disconnectFromMongoDB();
+    process.exit(0);
+};
+
+process.on('SIGINT', shutdown);
+process.on('SIGTERM', shutdown);

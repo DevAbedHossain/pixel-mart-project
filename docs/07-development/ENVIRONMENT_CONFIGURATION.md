@@ -16,7 +16,8 @@
 | `NODE_ENV` or equivalent | `production` | yes | Runtime per D-01 |
 | `PORT` | `5000` | yes | |
 | `CLIENT_ORIGIN` | `https://pixelmart.example` | yes | CORS + Origin check |
-| `DATABASE_URL` | `<connection string>` | yes | Engine per D-01 |
+| `MONGODB_URL` | `mongodb+srv://…` | yes | MongoDB connection string |
+| `DB_NAME` | `pixelmartDB` | no | Database name |
 | `SESSION_SECRET` | 32+ random bytes | yes | Signs session tokens |
 | `SESSION_TTL` | `1d` | no | Default 1 day |
 | `AUTH_PROVIDER_*` | — | if D-01 | External auth provider keys |

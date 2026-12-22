@@ -37,7 +37,7 @@ api/
 ├── scripts/                 one-off scripts: seed data, create indexes
 └── src/
     ├── app.ts               Express app: middleware order, mounts routes/
-    ├── server.ts            starts the HTTP server (to be added)
+    ├── server.ts            connects to MongoDB, then starts the HTTP server
     ├── application/         cross-module use cases (if any)
     ├── config/              env.ts (env loading + validation), db.ts (MongoDB connection)
     ├── infrastructure/      adapters to external services

@@ -24,7 +24,7 @@
 ## 2. Resolved Decisions
 | ID | Decision | Date | Source |
 |----|----------|------|--------|
-| D-01 (backend) | Backend: Node.js + Express 5 + TypeScript, MongoDB via the official driver, Zod validation, Vitest + Supertest; backend folder renamed `server/` → `api/` | 2026-12-21 | Project owner (to re-verify against the brief) |
+| D-01 (backend) | Backend: Node.js + Express 5 + TypeScript (run with tsx), MongoDB via the official driver, dotenv, cors; layout follows the owner's reference repo; backend folder `api/`. Validation and test libraries to be chosen when needed | 2026-12-21 | Project owner (to re-verify against the brief) |
 
 ## 3. Architecture Decision Records (`REC`, status: Proposed)
 | ADR | Decision | Reason | Depends on |

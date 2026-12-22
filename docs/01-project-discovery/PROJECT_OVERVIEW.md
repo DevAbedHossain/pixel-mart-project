@@ -50,7 +50,7 @@ Full permission matrix: [USER_ROLES_AND_PERMISSIONS.md](USER_ROLES_AND_PERMISSIO
 | Path | Purpose |
 |------|---------|
 | `client/` | Frontend application (not started) |
-| `api/` | Backend application: folder layout only (Express 5 + TypeScript + MongoDB, no code yet) |
+| `api/` | Backend application: runs (Express 5 + TypeScript + MongoDB), health route only, no features yet |
 | `docs/` | This documentation package |
 | `reference/` | Original assignment brief (source of truth) |
 
