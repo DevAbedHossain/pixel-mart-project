@@ -9,7 +9,8 @@
     "start": "node dist/server.js",
     "typecheck": "tsc --noEmit",
     "test": "echo \"Error: no test specified\" && exit 1",
-    "seed:categories": "tsx scripts/seed-categories.ts"
+    "seed:categories": "tsx scripts/seed-categories.ts",
+    "seed:demo": "tsx scripts/seed-categories.ts && tsx scripts/seed-demo.ts"
   },
   "keywords": [],
   "type": "module",

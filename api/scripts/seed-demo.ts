@@ -1,0 +1,264 @@
+/**
+ * Seeds demo data so the marketplace is not empty: an admin, sellers, buyers
+ * and products across every category and status.
+ *
+ *   npm run seed:demo        (runs seed:categories first)
+ *
+ * Safe to run again: demo accounts (emails ending in @pixelmart.test) are reused,
+ * and their products are deleted and created fresh. Nothing else is touched.
+ *
+ * Accounts are created through Better Auth, so they can sign in normally.
+ * Sales counts and ratings start at 0; they come from orders and reviews, never
+ * from hardcoded numbers.
+ */
+import { randomBytes } from "node:crypto";
+import { ObjectId } from "mongodb";
+import { client, db } from "../src/config/db.ts";
+import { auth } from "../src/modules/identity/auth.ts";
+import { categoryCollection } from "../src/modules/category/category.model.ts";
+import { toSlug } from "../src/modules/category/category.service.ts";
+import { createProductIndexes, productCollection, type FileType, type Product, type ProductStatus } from "../src/modules/catalog/catalog.model.ts";
+
+/* ---------- Accounts ---------- */
+
+type Role = "admin" | "seller" | "buyer";
+
+interface DemoUser {
+    key: string;
+    name: string;
+    email: string;
+    password: string;
+    role: Role;
+    image: string;
+    bio?: string;
+    phone?: string;
+}
+
+const avatar = (n: number) => `https://i.pravatar.cc/300?img=${n}`;
+
+const USERS: DemoUser[] = [
+    { key: "admin", name: "PixelMart Admin", email: "admin@pixelmart.test", password: "Admin123", role: "admin", image: avatar(12) },
+
+    { key: "nusrat", name: "Nusrat Designs", email: "nusrat@pixelmart.test", password: "Seller123", role: "seller", image: avatar(47),
+      bio: "Product designer making clean UI kits and website templates for startups.", phone: "+8801711000001" },
+    { key: "codecraft", name: "CodeCraft BD", email: "codecraft@pixelmart.test", password: "Seller123", role: "seller", image: avatar(53),
+      bio: "Full-stack developers shipping production-ready starters and source code.", phone: "+8801711000002" },
+    { key: "pulse", name: "Pixel Pulse Studio", email: "pulse@pixelmart.test", password: "Seller123", role: "seller", image: avatar(32),
+      bio: "Illustrators and graphic designers. Icons, mockups and illustration packs.", phone: "+8801711000003" },
+    { key: "inkwell", name: "Inkwell Press", email: "inkwell@pixelmart.test", password: "Seller123", role: "seller", image: avatar(25),
+      bio: "Practical e-books and presentation templates for makers and founders.", phone: "+8801711000004" },
+
+    { key: "rahim", name: "Rahim Uddin", email: "rahim@pixelmart.test", password: "Buyer123", role: "buyer", image: avatar(15) },
+    { key: "fatima", name: "Fatima Akter", email: "fatima@pixelmart.test", password: "Buyer123", role: "buyer", image: avatar(44) },
+    { key: "tanvir", name: "Tanvir Hasan", email: "tanvir@pixelmart.test", password: "Buyer123", role: "buyer", image: avatar(59) },
+    { key: "sadia", name: "Sadia Islam", email: "sadia@pixelmart.test", password: "Buyer123", role: "buyer", image: avatar(36) },
+    { key: "arif", name: "Arif Chowdhury", email: "arif@pixelmart.test", password: "Buyer123", role: "buyer", image: avatar(68) },
+];
+
+/* ---------- Products ---------- */
+
+interface DemoProduct {
+    seller: string;
+    name: string;
+    category: string;
+    short: string;
+    description: string;
+    fileType: FileType;
+    sizeMb: number;
+    price: number;
+    discount?: number;
+    tags: string[];
+    status?: ProductStatus;
+    rejectionReason?: string;
+    daysAgo: number;
+}
+
+const PRODUCTS: DemoProduct[] = [
+    // Nusrat Designs: UI kits and website templates
+    { seller: "nusrat", name: "Nova Dashboard UI Kit", category: "ui-kits", fileType: "FIG", sizeMb: 48, price: 2500, discount: 1990, daysAgo: 85,
+      short: "120+ components and 40 screens for admin dashboards.",
+      description: "Nova is a complete Figma UI kit for admin dashboards and SaaS apps. It includes 120+ auto-layout components, 40 ready screens, light and dark themes, and a documented design token system.",
+      tags: ["dashboard", "figma", "saas", "admin"] },
+    { seller: "nusrat", name: "Bloom Mobile App UI Kit", category: "ui-kits", fileType: "FIG", sizeMb: 36, price: 1800, daysAgo: 62,
+      short: "60 mobile screens for e-commerce and lifestyle apps.",
+      description: "Bloom gives you 60 polished iOS and Android screens: onboarding, product lists, cart, checkout and profile. Every screen uses variants and auto layout so it adapts to your brand in minutes.",
+      tags: ["mobile", "figma", "ecommerce", "ios"] },
+    { seller: "nusrat", name: "Launchpad SaaS Landing Page", category: "website-templates", fileType: "ZIP", sizeMb: 12, price: 1500, discount: 1200, daysAgo: 40,
+      short: "Responsive Next.js and Tailwind landing page for SaaS.",
+      description: "A conversion-focused landing page template built with Next.js and Tailwind CSS. Includes hero, features, pricing, testimonials, FAQ and blog sections, with clean, commented code.",
+      tags: ["landing", "nextjs", "tailwind", "saas"] },
+    { seller: "nusrat", name: "Folio Portfolio Template", category: "website-templates", fileType: "ZIP", sizeMb: 8, price: 900, daysAgo: 18,
+      short: "Minimal personal portfolio for designers and developers.",
+      description: "Folio is a fast, minimal portfolio template with project case studies, an about page and a contact form. Built with HTML, Tailwind and a little JavaScript. Easy to host anywhere.",
+      tags: ["portfolio", "html", "tailwind", "personal"] },
+    { seller: "nusrat", name: "Crypto Wallet UI Kit", category: "ui-kits", fileType: "FIG", sizeMb: 30, price: 2200, daysAgo: 3, status: "pending",
+      short: "Wallet, exchange and portfolio screens for crypto apps.",
+      description: "A Figma kit for crypto wallet and exchange apps with charts, transaction history, swap flows and portfolio views. Includes components for both mobile and desktop layouts.",
+      tags: ["crypto", "fintech", "figma", "wallet"] },
+
+    // CodeCraft BD: source code and templates
+    { seller: "codecraft", name: "MERN E-commerce Starter", category: "source-code", fileType: "ZIP", sizeMb: 22, price: 4500, discount: 3500, daysAgo: 80,
+      short: "Full-stack shop with cart, payments and admin panel.",
+      description: "A production-ready MERN e-commerce starter: product catalog, cart, checkout with payment gateway integration, order tracking and an admin panel. Includes setup docs and a seed script.",
+      tags: ["mern", "react", "nodejs", "ecommerce"] },
+    { seller: "codecraft", name: "Next.js Blog Engine", category: "source-code", fileType: "ZIP", sizeMb: 9, price: 2000, daysAgo: 55,
+      short: "MDX blog with search, tags and SEO out of the box.",
+      description: "A fast blog engine built with Next.js and MDX. Comes with full-text search, tags, RSS, sitemap, Open Graph images and a lighthouse score of 100. Deploy to Vercel in one click.",
+      tags: ["nextjs", "blog", "mdx", "seo"] },
+    { seller: "codecraft", name: "React Admin Dashboard Source", category: "source-code", fileType: "ZIP", sizeMb: 15, price: 3000, discount: 2400, daysAgo: 33,
+      short: "React + TypeScript admin with charts, tables and auth.",
+      description: "A React and TypeScript admin dashboard with authentication, role-based routes, data tables, charts and form validation. Clean folder structure and fully typed API layer.",
+      tags: ["react", "typescript", "dashboard", "admin"] },
+    { seller: "codecraft", name: "Express REST API Boilerplate", category: "source-code", fileType: "ZIP", sizeMb: 4, price: 1200, daysAgo: 21,
+      short: "Express + MongoDB API with auth, validation and tests.",
+      description: "Kick-start your backend with an Express and MongoDB boilerplate: JWT auth, request validation, error handling, logging, rate limiting and a Jest test suite.",
+      tags: ["express", "mongodb", "api", "nodejs"] },
+    { seller: "codecraft", name: "Restaurant Website Template", category: "website-templates", fileType: "ZIP", sizeMb: 14, price: 1100, daysAgo: 9,
+      short: "Menu, reservations and gallery for restaurants and cafés.",
+      description: "A modern restaurant website with an online menu, table reservation form, gallery and location map. Built with React and Tailwind, fully responsive.",
+      tags: ["restaurant", "react", "tailwind", "business"] },
+    { seller: "codecraft", name: "Chat App Source Code", category: "source-code", fileType: "ZIP", sizeMb: 18, price: 2800, daysAgo: 5, status: "rejected",
+      rejectionReason: "Preview images do not show the actual app. Please add real screenshots.",
+      short: "Real-time chat with Socket.io, rooms and file sharing.",
+      description: "A real-time chat application built with Socket.io, React and Node.js. Supports private and group rooms, typing indicators, read receipts and file sharing.",
+      tags: ["socketio", "chat", "react", "realtime"] },
+
+    // Pixel Pulse Studio: graphics and illustrations
+    { seller: "pulse", name: "Line Icons Mega Pack", category: "graphics", fileType: "SVG", sizeMb: 6, price: 700, daysAgo: 78,
+      short: "2,000 pixel-perfect line icons in 24 categories.",
+      description: "2,000 hand-crafted line icons on a 24px grid, in SVG, with editable strokes. Covers business, e-commerce, media, devices, weather and more. Includes a Figma library.",
+      tags: ["icons", "svg", "line", "ui"] },
+    { seller: "pulse", name: "Device Mockups Bundle", category: "graphics", fileType: "PSD", sizeMb: 420, price: 1600, discount: 1300, daysAgo: 60,
+      short: "40 photorealistic iPhone, MacBook and iPad mockups.",
+      description: "Show off your designs with 40 high-resolution device mockups. Smart-object layers let you drop in a screenshot and export in seconds. Includes changeable backgrounds and shadows.",
+      tags: ["mockup", "psd", "devices", "presentation"] },
+    { seller: "pulse", name: "Abstract Gradient Backgrounds", category: "graphics", fileType: "PNG", sizeMb: 250, price: 500, daysAgo: 44,
+      short: "50 high-resolution gradient backgrounds in 6K.",
+      description: "50 abstract gradient backgrounds in 6K resolution, perfect for websites, presentations and social media. Delivered as PNG with matching colour palettes.",
+      tags: ["backgrounds", "gradient", "abstract", "wallpaper"] },
+    { seller: "pulse", name: "Remote Work Illustrations", category: "illustrations", fileType: "AI", sizeMb: 35, price: 1400, daysAgo: 30,
+      short: "30 vector illustrations about remote teams.",
+      description: "30 colourful vector illustrations of remote work, meetings and collaboration. Editable in Illustrator and Figma, with an easy colour-swap palette.",
+      tags: ["illustration", "vector", "remote", "people"] },
+    { seller: "pulse", name: "Hand-drawn Doodle Pack", category: "illustrations", fileType: "SVG", sizeMb: 10, price: 600, discount: 450, daysAgo: 14,
+      short: "300 hand-drawn doodles, arrows and shapes.",
+      description: "Add a personal touch with 300 hand-drawn doodles: arrows, underlines, shapes and icons. Vector SVG files that scale to any size.",
+      tags: ["doodle", "hand-drawn", "svg", "creative"] },
+    { seller: "pulse", name: "3D Character Illustration Set", category: "illustrations", fileType: "PNG", sizeMb: 180, price: 1900, daysAgo: 7,
+      short: "24 3D characters in different poses, 4K PNG.",
+      description: "24 friendly 3D characters rendered in 4K with transparent backgrounds. Great for landing pages, onboarding screens and presentations.",
+      tags: ["3d", "characters", "illustration", "png"] },
+    { seller: "pulse", name: "Retro Poster Templates", category: "graphics", fileType: "PSD", sizeMb: 95, price: 800, daysAgo: 70, status: "archived",
+      short: "12 retro-style event poster templates.",
+      description: "12 retro poster templates for concerts and events. Fully layered PSD files with editable text and colours.",
+      tags: ["poster", "retro", "psd", "print"] },
+
+    // Inkwell Press: e-books and presentations
+    { seller: "inkwell", name: "Freelancing Success Guide", category: "e-books", fileType: "PDF", sizeMb: 5, price: 450, daysAgo: 75,
+      short: "From first client to a full-time freelance career.",
+      description: "A 140-page practical guide to freelancing: building a portfolio, pricing your work, finding clients on marketplaces, writing proposals and managing projects.",
+      tags: ["freelancing", "career", "ebook", "business"] },
+    { seller: "inkwell", name: "JavaScript Interview Handbook", category: "e-books", fileType: "PDF", sizeMb: 7, price: 600, discount: 499, daysAgo: 50,
+      short: "200 JavaScript interview questions with clear answers.",
+      description: "Prepare for frontend interviews with 200 JavaScript questions, from closures and the event loop to async patterns and performance. Each answer includes code examples.",
+      tags: ["javascript", "interview", "ebook", "career"] },
+    { seller: "inkwell", name: "UX Writing Essentials", category: "e-books", fileType: "EPUB", sizeMb: 3, price: 400, daysAgo: 26,
+      short: "Write clear microcopy for apps and websites.",
+      description: "A short, practical e-book on UX writing: buttons, error messages, empty states and onboarding. Includes before-and-after examples from real products.",
+      tags: ["ux", "writing", "ebook", "design"] },
+    { seller: "inkwell", name: "Startup Pitch Deck Template", category: "presentation-templates", fileType: "PPTX", sizeMb: 28, price: 1000, discount: 800, daysAgo: 36,
+      short: "25 investor-ready slides for your startup pitch.",
+      description: "A 25-slide pitch deck built on the structure investors expect: problem, solution, market, traction, business model, team and ask. Fully editable in PowerPoint and Google Slides.",
+      tags: ["pitch", "startup", "powerpoint", "investor"] },
+    { seller: "inkwell", name: "Minimal Business Keynote", category: "presentation-templates", fileType: "KEY", sizeMb: 40, price: 900, daysAgo: 11,
+      short: "60 clean slides for business presentations.",
+      description: "A minimal Keynote template with 60 slides, charts, timelines and device mockups. Light and dark versions included.",
+      tags: ["keynote", "business", "minimal", "slides"] },
+    { seller: "inkwell", name: "Product Launch Slides", category: "presentation-templates", fileType: "PPTX", sizeMb: 22, price: 750, daysAgo: 2, status: "pending",
+      short: "Present your next product launch with 30 bold slides.",
+      description: "30 bold slides for product launches and demo days: roadmap, feature highlights, pricing and comparison tables. Editable in PowerPoint and Google Slides.",
+      tags: ["launch", "product", "powerpoint", "marketing"] },
+];
+
+/* ---------- Seeding ---------- */
+
+const DAY = 24 * 60 * 60 * 1000;
+const image = (seed: string, n: number) => `https://picsum.photos/seed/${seed}-${n}/1200/800`;
+const users = db.collection("user");
+
+/** Creates the account through Better Auth if it is missing, then sets the demo role and profile. */
+async function ensureUser(user: DemoUser): Promise<string> {
+    let doc = await users.findOne({ email: user.email });
+    if (doc === null) {
+        await auth.api.signUpEmail({ body: { name: user.name, email: user.email, password: user.password, image: user.image } });
+        doc = await users.findOne({ email: user.email });
+        if (doc === null) throw new Error(`Could not create ${user.email}`);
+    }
+    await users.updateOne(
+        { _id: doc._id },
+        { $set: { role: user.role, status: "active", name: user.name, image: user.image, bio: user.bio ?? null, phone: user.phone ?? null } }
+    );
+    return String(doc._id);
+}
+
+await client.connect();
+await createProductIndexes();
+
+const categories = new Map((await categoryCollection.find({ isActive: true }).toArray()).map((c) => [c.slug, c]));
+if (categories.size === 0) throw new Error("No categories. Run `npm run seed:categories` first.");
+
+const ids = new Map<string, string>();
+for (const user of USERS) ids.set(user.key, await ensureUser(user));
+
+// Sign-up opens a session; demo accounts start signed out.
+const demoUserIds = [...ids.values()];
+await db.collection("session").deleteMany({ userId: { $in: [...demoUserIds, ...demoUserIds.map((id) => new ObjectId(id))] } });
+
+const sellerIds = USERS.filter((u) => u.role === "seller").map((u) => ids.get(u.key)!);
+const removed = await productCollection.deleteMany({ sellerId: { $in: sellerIds } });
+
+const now = Date.now();
+const products: Product[] = PRODUCTS.map((p) => {
+    const category = categories.get(p.category);
+    if (!category) throw new Error(`Unknown category ${p.category}`);
+    const seller = USERS.find((u) => u.key === p.seller)!;
+    const slug = `${toSlug(p.name)}-${randomBytes(3).toString("hex")}`;
+    const created = new Date(now - p.daysAgo * DAY);
+
+    return {
+        _id: new ObjectId(),
+        slug,
+        name: p.name,
+        sellerId: ids.get(p.seller)!,
+        sellerName: seller.name,
+        category: { id: category._id, name: category.name, slug: category.slug },
+        shortDescription: p.short,
+        description: p.description,
+        thumbnail: image(slug, 0),
+        previewImages: [1, 2, 3].map((n) => image(slug, n)),
+        // Placeholder private link; real products use the seller's own file link.
+        file: { storageKey: `https://files.pixelmart.test/private/${slug}.${p.fileType.toLowerCase()}`, fileType: p.fileType, fileSize: p.sizeMb * 1024 * 1024 },
+        price: { amount: p.price * 100, currency: "BDT" },
+        discountPrice: p.discount ? { amount: p.discount * 100, currency: "BDT" } : null,
+        tags: p.tags,
+        status: p.status ?? "approved",
+        rejectionReason: p.rejectionReason ?? null,
+        totalSales: 0,
+        rating: { average: 0, count: 0 },
+        deletedAt: null,
+        createdAt: created,
+        updatedAt: created,
+    };
+});
+await productCollection.insertMany(products);
+
+const byStatus = products.reduce<Record<string, number>>((acc, p) => ({ ...acc, [p.status]: (acc[p.status] ?? 0) + 1 }), {});
+console.log(`Users: ${USERS.length} demo accounts ready.`);
+console.log(`Products: ${products.length} created (${removed.deletedCount} old demo products replaced).`, byStatus);
+console.log("\nDemo logins:");
+for (const role of ["admin", "seller", "buyer"] as const) {
+    const first = USERS.find((u) => u.role === role)!;
+    console.log(`  ${role.padEnd(6)} ${first.email}  /  ${first.password}`);
+}
+
+await client.close();
