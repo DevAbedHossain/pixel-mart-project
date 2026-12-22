@@ -133,12 +133,14 @@ async function checkout(
     }
 
     // Price and visibility come from the database, never the client (BR-08, S-04).
-    const product = await productCollection.findOne({ _id: productObjectId, status: "active", deletedAt: null });
+    const product = await productCollection.findOne({ _id: productObjectId, status: "approved", deletedAt: null });
     if (product === null) return fail(404, "NOT_FOUND", "Product not found.");
 
     if (product.sellerId === buyer.userId) return fail(403, "FORBIDDEN", "You can't buy your own product.");
 
-    if (product.price.currency !== CURRENCY || product.price.amount <= 0) {
+    // The discount price, when set, is what the buyer pays.
+    const unitPrice = product.discountPrice ?? product.price;
+    if (unitPrice.currency !== CURRENCY || unitPrice.amount <= 0) {
         return fail(409, "CONFLICT", "This product can't be bought online right now.");
     }
 
@@ -158,11 +160,11 @@ async function checkout(
             {
                 productId: product._id,
                 sellerId: product.sellerId,
-                titleSnapshot: product.title,
-                priceSnapshot: product.price,
+                titleSnapshot: product.name,
+                priceSnapshot: unitPrice,
             },
         ],
-        total: { amount: product.price.amount, currency: product.price.currency },
+        total: { amount: unitPrice.amount, currency: unitPrice.currency },
         status: "pending",
         idempotencyKey,
         payment: { provider: "sslcommerz", tranId: `PM${orderId.toHexString()}`, gatewayUrl: null, valId: null, verifiedAt: null },
