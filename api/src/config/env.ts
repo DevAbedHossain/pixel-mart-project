@@ -7,16 +7,26 @@ const getEnvValue = (key: string, fallback = ''): string => {
 
 export const env = {
     port: Number(getEnvValue('PORT', '5000')),
+    is_production: getEnvValue('NODE_ENV') === 'production',
+
+    // Database
     mongodb_url: getEnvValue('MONGODB_URL'),
     db_name: getEnvValue('DB_NAME', 'pixelmartDB'),
-    client_origin: getEnvValue('CLIENT_ORIGIN', 'http://localhost:5173'),
+
+    // URLs: the Next.js client and this API (SSLCommerz posts its callbacks here)
+    client_origin: getEnvValue('CLIENT_ORIGIN', 'http://localhost:3000'),
+    server_url: getEnvValue('SERVER_URL', 'http://localhost:5000'),
+
+    // Better Auth
     better_auth_secret: getEnvValue('BETTER_AUTH_SECRET'),
     better_auth_url: getEnvValue('BETTER_AUTH_URL', 'http://localhost:5000'),
-    // Public URL of this API; SSLCommerz posts its callbacks here.
-    server_url: getEnvValue('SERVER_URL', 'http://localhost:5000'),
-    sslcommerz_store_id: getEnvValue('SSLCOMMERZ_STORE_ID'),
-    sslcommerz_store_pass: getEnvValue('SSLCOMMERZ_STORE_PASS'),
-    sslcommerz_is_live: getEnvValue('SSLCOMMERZ_IS_LIVE', 'false') === 'true',
+    google_client_id: getEnvValue('GOOGLE_CLIENT_ID'),
+    google_client_secret: getEnvValue('GOOGLE_CLIENT_SECRET'),
+
+    // SSLCommerz (same variable names as the railway reference project)
+    sslcommerz_store_id: getEnvValue('SSLCOMMERCE_STORE_ID'),
+    sslcommerz_store_pass: getEnvValue('SSLCOMMERCE_STORE_PASS'),
+    sslcommerz_is_live: getEnvValue('SSLCOMMERCE_STORE_IS_LIVE', 'false') === 'true',
 };
 
 for (const [name, value] of [
