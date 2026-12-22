@@ -4,6 +4,7 @@ import { catalogRouter } from '../modules/catalog/catalog.route.ts';
 import { paymentRouter } from '../modules/payment/payment.route.ts';
 import { categoryRouter } from '../modules/category/category.route.ts';
 import { sellerRouter } from '../modules/seller/seller.route.ts';
+import { cartRouter } from '../modules/cart/cart.route.ts';
 
 const router = Router();
 
@@ -29,5 +30,6 @@ router.use('/categories', categoryRouter);
 router.use('/products', catalogRouter);
 router.use('/payments', paymentRouter);
 router.use('/seller-applications', sellerRouter);
+router.use('/cart', cartRouter);
 
 export default router;
