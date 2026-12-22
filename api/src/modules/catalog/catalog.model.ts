@@ -67,6 +67,8 @@ export async function createProductIndexes(): Promise<void> {
         { key: { slug: 1 }, name: "uniq_slug", unique: true },
         { key: { sellerId: 1, deletedAt: 1, createdAt: -1 }, name: "seller_products" },
         { key: { status: 1, deletedAt: 1, createdAt: -1 }, name: "status_created" },
+        { key: { status: 1, deletedAt: 1, totalSales: -1 }, name: "status_sales" },
+        { key: { status: 1, deletedAt: 1, "category.slug": 1 }, name: "status_category" },
     ]);
 }
 
@@ -100,16 +102,41 @@ export interface Paged<T> {
     meta: PageMeta;
 }
 
-/* ---------- Public catalog list ---------- */
+/* ---------- Users (read-only) ---------- */
 
-export type CatalogSort = "newest" | "price_asc" | "price_desc";
+/** The fields the catalog reads from Better Auth's `user` collection. Never written here. */
+export interface UserProfileDoc {
+    _id: ObjectId;
+    name: string;
+    image?: string | null;
+    bio?: string | null;
+    role: "buyer" | "seller" | "admin";
+    status: "active" | "blocked";
+    createdAt: Date;
+}
 
+export const userCollection = db.collection<UserProfileDoc>("user");
+
+/* ---------- Public catalog ---------- */
+
+export const CATALOG_SORTS = ["newest", "price_asc", "price_desc", "best_selling"] as const;
+export type CatalogSort = (typeof CATALOG_SORTS)[number];
+
+/** Validated explore-page query. Prices are in paisa here. */
 export interface CatalogQuery {
     page: number;
     limit: number;
     sort: CatalogSort;
+    q?: string;
+    category?: string;
+    minPrice?: number;
+    maxPrice?: number;
+    rating?: number;
+    fileType?: FileType;
+    seller?: string;
 }
 
+/** Product card (explore, home sections, related products). No private fields. */
 export interface CatalogItem {
     id: string;
     slug: string;
@@ -119,7 +146,46 @@ export interface CatalogItem {
     price: Money;
     discountPrice: Money | null;
     rating: { average: number; count: number };
+    totalSales: number;
     seller: { id: string; name: string };
+}
+
+/** Product details page. */
+export interface ProductDetails extends Omit<CatalogItem, "seller"> {
+    shortDescription: string;
+    description: string;
+    previewImages: string[];
+    fileType: FileType;
+    fileSize: number;
+    tags: string[];
+    seller: { id: string; name: string; image: string | null };
+    createdAt: Date;
+    updatedAt: Date;
+    related: CatalogItem[];
+}
+
+export interface CreatorCard {
+    id: string;
+    name: string;
+    image: string | null;
+    productCount: number;
+    totalSales: number;
+}
+
+export interface HomeSections {
+    featured: CatalogItem[];
+    trending: CatalogItem[];
+    recent: CatalogItem[];
+    creators: CreatorCard[];
+}
+
+export interface SellerProfile {
+    id: string;
+    name: string;
+    image: string | null;
+    bio: string | null;
+    joinedAt: Date;
+    stats: { productCount: number; totalSales: number; averageRating: number };
 }
 
 /* ---------- Seller and admin views ---------- */

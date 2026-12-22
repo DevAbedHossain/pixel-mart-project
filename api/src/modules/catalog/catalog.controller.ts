@@ -40,9 +40,28 @@ const idOf = (req: Request) => String(req.params.id);
 
 /* ---------- Public ---------- */
 
-/** GET /api/v1/products[?page=&limit=&sort=] */
+/**
+ * GET /api/v1/products
+ *   ?q=&category=<slug>&minPrice=&maxPrice=(taka)&rating=(0-5)&fileType=&seller=<id>
+ *   &sort=newest|price_asc|price_desc|best_selling&page=&limit=
+ */
 async function listProducts(req: Request, res: Response): Promise<void> {
     sendResult(res, await catalogService.listProducts(queryOf(req)));
+}
+
+/** GET /api/v1/products/home — featured (6), trending, recent, featured creators. */
+async function getHomeSections(req: Request, res: Response): Promise<void> {
+    sendResult(res, await catalogService.getHomeSections());
+}
+
+/** GET /api/v1/products/sellers/:sellerId — public seller profile. */
+async function getSellerProfile(req: Request, res: Response): Promise<void> {
+    sendResult(res, await catalogService.getSellerProfile(String(req.params.sellerId)));
+}
+
+/** GET /api/v1/products/:slug — public product details. */
+async function getProductDetails(req: Request, res: Response): Promise<void> {
+    sendResult(res, await catalogService.getProductDetails(String(req.params.slug)));
 }
 
 /* ---------- Seller ---------- */
@@ -100,6 +119,9 @@ async function moderateProduct(req: Request, res: Response): Promise<void> {
 
 export default {
     listProducts,
+    getHomeSections,
+    getSellerProfile,
+    getProductDetails,
     createProduct,
     listMyProducts,
     getMyProduct,

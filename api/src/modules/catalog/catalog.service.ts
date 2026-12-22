@@ -1,21 +1,27 @@
 import { randomBytes } from "node:crypto";
-import { MongoServerError, ObjectId, type Filter, type Sort } from "mongodb";
+import { MongoServerError, ObjectId, type Document, type Filter } from "mongodb";
 import type { AuthUser } from "../identity/auth.guard.ts";
 import { categoryCollection } from "../category/category.model.ts";
 import { toSlug } from "../category/category.service.ts";
 import {
+    CATALOG_SORTS,
     FILE_TYPES,
     PRODUCT_STATUSES,
     productCollection,
+    userCollection,
     type CatalogItem,
     type CatalogQuery,
     type CatalogSort,
+    type CreatorCard,
     type FileType,
+    type HomeSections,
     type ManagedProductView,
     type Money,
     type Paged,
     type Product,
+    type ProductDetails,
     type ProductStatus,
+    type SellerProfile,
     type ServiceResult,
     type ValidationIssue,
 } from "./catalog.model.ts";
@@ -34,17 +40,28 @@ const FILE_SIZE_MAX = 5 * 1024 ** 3; // 5 GB
 const PREVIEW_MAX = 6;
 const TAGS_MAX = 10;
 
-const SORT_VALUES: readonly CatalogSort[] = ["newest", "price_asc", "price_desc"];
-
 /** Products buyers may see: approved and not deleted. */
 const VISIBLE_FILTER: Filter<Product> = { status: "approved", deletedAt: null };
 
-/** `_id` is a tie-breaker so paging stays stable when values repeat. */
-const SORT_ORDER: Record<CatalogSort, Sort> = {
+/** Home page section sizes. Featured is 6 (brief: "6 approved products ... using a MongoDB limit"). */
+const FEATURED_LIMIT = 6;
+const HOME_LIST_LIMIT = 8;
+const CREATORS_LIMIT = 6;
+const RELATED_LIMIT = 4;
+
+/**
+ * Explore-page sorts. Price sorts use `finalPrice` (the discount price when set),
+ * added in the pipeline. `_id` is a tie-breaker so paging stays stable.
+ */
+const SORT_ORDER: Record<CatalogSort, Record<string, 1 | -1>> = {
     newest: { createdAt: -1, _id: -1 },
-    price_asc: { "price.amount": 1, _id: 1 },
-    price_desc: { "price.amount": -1, _id: -1 },
+    price_asc: { finalPrice: 1, _id: 1 },
+    price_desc: { finalPrice: -1, _id: -1 },
+    best_selling: { totalSales: -1, "rating.average": -1, _id: -1 },
 };
+
+/** The price a buyer pays, in paisa. */
+const FINAL_PRICE = { $ifNull: ["$discountPrice.amount", "$price.amount"] };
 
 /** Only the fields a card needs. `file` (with its private link) is never read. */
 const LIST_PROJECTION = {
@@ -55,13 +72,24 @@ const LIST_PROJECTION = {
     price: 1,
     discountPrice: 1,
     rating: 1,
+    totalSales: 1,
     sellerId: 1,
     sellerName: 1,
 } as const;
 
 type ProductListRow = Pick<
     Product,
-    "_id" | "slug" | "name" | "category" | "thumbnail" | "price" | "discountPrice" | "rating" | "sellerId" | "sellerName"
+    | "_id"
+    | "slug"
+    | "name"
+    | "category"
+    | "thumbnail"
+    | "price"
+    | "discountPrice"
+    | "rating"
+    | "totalSales"
+    | "sellerId"
+    | "sellerName"
 >;
 
 /** Fields a seller sends when adding or updating a product. */
@@ -198,10 +226,34 @@ function rejectUnknownKeys(query: Record<string, unknown>, allowed: string[], is
 
 function parseSort(raw: unknown, issues: ValidationIssue[]): CatalogSort {
     if (raw === undefined) return "newest";
-    if (typeof raw === "string" && (SORT_VALUES as readonly string[]).includes(raw)) return raw as CatalogSort;
+    if (typeof raw === "string" && (CATALOG_SORTS as readonly string[]).includes(raw)) return raw as CatalogSort;
 
-    issues.push({ field: "sort", code: "INVALID_FIELD", message: `sort must be one of: ${SORT_VALUES.join(", ")}.` });
+    issues.push({ field: "sort", code: "INVALID_FIELD", message: `sort must be one of: ${CATALOG_SORTS.join(", ")}.` });
     return "newest";
+}
+
+/** A number from `min` to `max` (decimals allowed), or undefined when absent. */
+function parseNumber(raw: unknown, field: string, min: number, max: number, issues: ValidationIssue[]): number | undefined {
+    if (raw === undefined || raw === "") return undefined;
+
+    const text = typeof raw === "string" ? raw.trim() : "";
+    const value = Number(text);
+    if (!/^\d+(\.\d{1,2})?$/.test(text) || value < min || value > max) {
+        issues.push({ field, code: "INVALID_FIELD", message: `${field} must be a number from ${min} to ${max}.` });
+        return undefined;
+    }
+    return value;
+}
+
+/** Optional single-value text parameter, at most `max` characters. */
+function parseText(raw: unknown, field: string, max: number, issues: ValidationIssue[]): string | undefined {
+    if (raw === undefined) return undefined;
+    const text = typeof raw === "string" ? raw.trim() : null;
+    if (text === null || text.length > max) {
+        issues.push({ field, code: "INVALID_FIELD", message: `${field} must be text of up to ${max} characters.` });
+        return undefined;
+    }
+    return text === "" ? undefined : text;
 }
 
 function parseStatusFilter(raw: unknown, issues: ValidationIssue[]): ProductStatus | undefined {
@@ -212,16 +264,48 @@ function parseStatusFilter(raw: unknown, issues: ValidationIssue[]): ProductStat
     return undefined;
 }
 
-/** Validates the public catalog query string and applies defaults. */
+/**
+ * Validates the explore-page query string and applies defaults.
+ * Search, filters, sorting and pagination all work together.
+ */
 function parseCatalogQuery(query: Record<string, unknown>): { query: CatalogQuery; issues: ValidationIssue[] } {
     const issues: ValidationIssue[] = [];
-    rejectUnknownKeys(query, ["page", "limit", "sort"], issues);
+    rejectUnknownKeys(
+        query,
+        ["page", "limit", "sort", "q", "category", "minPrice", "maxPrice", "rating", "fileType", "seller"],
+        issues
+    );
+
+    const minPrice = parseNumber(query.minPrice, "minPrice", 0, PRICE_MAX, issues);
+    const maxPrice = parseNumber(query.maxPrice, "maxPrice", 0, PRICE_MAX, issues);
+    if (minPrice !== undefined && maxPrice !== undefined && minPrice > maxPrice) {
+        issues.push({ field: "maxPrice", code: "INVALID_FIELD", message: "maxPrice must not be lower than minPrice." });
+    }
+
+    let fileType: FileType | undefined;
+    const rawType = parseText(query.fileType, "fileType", 10, issues)?.toUpperCase();
+    if (rawType !== undefined) {
+        if ((FILE_TYPES as readonly string[]).includes(rawType)) fileType = rawType as FileType;
+        else issues.push({ field: "fileType", code: "INVALID_FIELD", message: `fileType must be one of: ${FILE_TYPES.join(", ")}.` });
+    }
+
+    const seller = parseText(query.seller, "seller", 24, issues);
+    if (seller !== undefined && parseId(seller) === null) {
+        issues.push({ field: "seller", code: "INVALID_FIELD", message: "seller must be a seller id." });
+    }
 
     return {
         query: {
             page: parseWholeNumber(query.page, "page", DEFAULT_PAGE, issues),
             limit: parseWholeNumber(query.limit, "limit", DEFAULT_LIMIT, issues, MAX_LIMIT),
             sort: parseSort(query.sort, issues),
+            q: parseText(query.q, "q", 100, issues),
+            category: parseText(query.category, "category", 80, issues)?.toLowerCase(),
+            minPrice: minPrice === undefined ? undefined : Math.round(minPrice * 100),
+            maxPrice: maxPrice === undefined ? undefined : Math.round(maxPrice * 100),
+            rating: parseNumber(query.rating, "rating", 0, 5, issues),
+            fileType,
+            seller,
         },
         issues,
     };
@@ -382,6 +466,7 @@ function toCatalogItem(row: ProductListRow): CatalogItem {
         price: row.price,
         discountPrice: row.discountPrice,
         rating: row.rating,
+        totalSales: row.totalSales,
         seller: { id: row.sellerId, name: row.sellerName },
     };
 }
@@ -433,28 +518,198 @@ async function pagedManaged(filter: Filter<Product>, page: number, limit: number
 
 /* ---------- Public catalog ---------- */
 
-/** GET /api/v1/products — public, paginated list of approved products. */
+/** Builds the match stage for search and every filter except price (which needs finalPrice). */
+function catalogMatch(query: CatalogQuery): Filter<Product> {
+    const match: Filter<Product> = { ...VISIBLE_FILTER };
+
+    if (query.category) match["category.slug"] = query.category;
+    if (query.fileType) match["file.fileType"] = query.fileType;
+    if (query.seller) match.sellerId = query.seller;
+    if (query.rating !== undefined) match["rating.average"] = { $gte: query.rating };
+
+    // Search by name, description and tags, plus creator, category and file type for the hero search.
+    if (query.q) {
+        const pattern = { $regex: escapeRegex(query.q), $options: "i" };
+        match.$or = [
+            { name: pattern },
+            { shortDescription: pattern },
+            { description: pattern },
+            { tags: pattern },
+            { sellerName: pattern },
+            { "category.name": pattern },
+            { "file.fileType": pattern },
+        ];
+    }
+    return match;
+}
+
+/**
+ * GET /api/v1/products — explore page: approved products with search, filters,
+ * sorting and pagination in one aggregation.
+ */
 async function listProducts(rawQuery: Record<string, unknown>): Promise<ServiceResult<Paged<CatalogItem>>> {
     const { query, issues } = parseCatalogQuery(rawQuery);
     if (issues.length > 0) return invalid(issues, "Some query parameters are invalid.");
 
-    const { page, limit, sort } = query;
+    const { page, limit, sort, minPrice, maxPrice } = query;
+    const priceRange: Record<string, number> = {};
+    if (minPrice !== undefined) priceRange.$gte = minPrice;
+    if (maxPrice !== undefined) priceRange.$lte = maxPrice;
 
-    const [rows, total] = await Promise.all([
-        productCollection
-            .find<ProductListRow>(VISIBLE_FILTER, { projection: LIST_PROJECTION })
-            .sort(SORT_ORDER[sort])
-            .skip((page - 1) * limit)
-            .limit(limit)
-            .toArray(),
-        productCollection.countDocuments(VISIBLE_FILTER),
+    const pipeline: Document[] = [
+        { $match: catalogMatch(query) },
+        { $addFields: { finalPrice: FINAL_PRICE } },
+        ...(Object.keys(priceRange).length ? [{ $match: { finalPrice: priceRange } }] : []),
+        {
+            $facet: {
+                items: [{ $sort: SORT_ORDER[sort] }, { $skip: (page - 1) * limit }, { $limit: limit }, { $project: LIST_PROJECTION }],
+                total: [{ $count: "count" }],
+            },
+        },
+    ];
+
+    const [result] = await productCollection.aggregate<{ items: ProductListRow[]; total: { count: number }[] }>(pipeline).toArray();
+    const total = result?.total[0]?.count ?? 0;
+
+    return {
+        ok: true,
+        data: {
+            items: (result?.items ?? []).map(toCatalogItem),
+            meta: { total, page, totalPages: Math.ceil(total / limit), pageSize: limit },
+        },
+    };
+}
+
+/** A few approved products, sorted, as cards. */
+async function cards(filter: Filter<Product>, sort: Record<string, 1 | -1>, limit: number): Promise<CatalogItem[]> {
+    const rows = await productCollection
+        .find<ProductListRow>({ ...VISIBLE_FILTER, ...filter }, { projection: LIST_PROJECTION })
+        .sort(sort)
+        .limit(limit)
+        .toArray();
+    return rows.map(toCatalogItem);
+}
+
+/** Sellers with the most sales and approved products, active accounts only. */
+async function featuredCreators(): Promise<CreatorCard[]> {
+    const rows = await productCollection
+        .aggregate<{ _id: string; productCount: number; totalSales: number; user: { name: string; image?: string | null } }>([
+            { $match: VISIBLE_FILTER },
+            { $group: { _id: "$sellerId", productCount: { $sum: 1 }, totalSales: { $sum: "$totalSales" } } },
+            { $sort: { totalSales: -1, productCount: -1, _id: 1 } },
+            { $limit: CREATORS_LIMIT * 3 },
+            {
+                $lookup: {
+                    from: "user",
+                    let: { sellerObjectId: { $convert: { input: "$_id", to: "objectId", onError: null, onNull: null } } },
+                    pipeline: [
+                        { $match: { $expr: { $eq: ["$_id", "$$sellerObjectId"] }, role: "seller", status: "active" } },
+                        { $project: { name: 1, image: 1 } },
+                    ],
+                    as: "user",
+                },
+            },
+            { $unwind: "$user" },
+            { $limit: CREATORS_LIMIT },
+        ])
+        .toArray();
+
+    return rows.map((row) => ({
+        id: row._id,
+        name: row.user.name,
+        image: row.user.image ?? null,
+        productCount: row.productCount,
+        totalSales: row.totalSales,
+    }));
+}
+
+/** GET /api/v1/products/home — every home page product section in one request. */
+async function getHomeSections(): Promise<ServiceResult<HomeSections>> {
+    const [featured, trending, recent, creators] = await Promise.all([
+        cards({}, { "rating.average": -1, "rating.count": -1, createdAt: -1 }, FEATURED_LIMIT),
+        cards({}, { totalSales: -1, createdAt: -1 }, HOME_LIST_LIMIT),
+        cards({}, { createdAt: -1, _id: -1 }, HOME_LIST_LIMIT),
+        featuredCreators(),
+    ]);
+    return { ok: true, data: { featured, trending, recent, creators } };
+}
+
+/** GET /api/v1/products/:slug — public product details, plus related products from the same category. */
+async function getProductDetails(slug: string): Promise<ServiceResult<ProductDetails>> {
+    if (!/^[a-z0-9-]{1,100}$/.test(slug)) return fail(404, "NOT_FOUND", "Product not found.");
+
+    const product = await productCollection.findOne({ ...VISIBLE_FILTER, slug });
+    if (product === null) return fail(404, "NOT_FOUND", "Product not found.");
+
+    const sellerObjectId = parseId(product.sellerId);
+    const [seller, related] = await Promise.all([
+        sellerObjectId ? userCollection.findOne({ _id: sellerObjectId }, { projection: { name: 1, image: 1 } }) : null,
+        cards({ "category.slug": product.category.slug, _id: { $ne: product._id } }, { totalSales: -1, createdAt: -1 }, RELATED_LIMIT),
     ]);
 
     return {
         ok: true,
         data: {
-            items: rows.map(toCatalogItem),
-            meta: { total, page, totalPages: Math.ceil(total / limit), pageSize: limit },
+            id: String(product._id),
+            slug: product.slug,
+            name: product.name,
+            category: { name: product.category.name, slug: product.category.slug },
+            thumbnail: product.thumbnail,
+            price: product.price,
+            discountPrice: product.discountPrice,
+            rating: product.rating,
+            totalSales: product.totalSales,
+            shortDescription: product.shortDescription,
+            description: product.description,
+            previewImages: product.previewImages,
+            fileType: product.file.fileType,
+            fileSize: product.file.fileSize,
+            tags: product.tags,
+            seller: { id: product.sellerId, name: seller?.name ?? product.sellerName, image: seller?.image ?? null },
+            createdAt: product.createdAt,
+            updatedAt: product.updatedAt,
+            related,
+        },
+    };
+}
+
+/**
+ * GET /api/v1/products/sellers/:sellerId — a seller's public profile and stats.
+ * Their approved products come from GET /api/v1/products?seller=:sellerId.
+ */
+async function getSellerProfile(sellerId: string): Promise<ServiceResult<SellerProfile>> {
+    const _id = parseId(sellerId);
+    const user = _id === null ? null : await userCollection.findOne({ _id, role: "seller", status: "active" });
+    if (user === null) return fail(404, "NOT_FOUND", "Seller not found.");
+
+    const [stats] = await productCollection
+        .aggregate<{ productCount: number; totalSales: number; averageRating: number | null }>([
+            { $match: { ...VISIBLE_FILTER, sellerId: String(user._id) } },
+            {
+                $group: {
+                    _id: null,
+                    productCount: { $sum: 1 },
+                    totalSales: { $sum: "$totalSales" },
+                    // Only products that have reviews count toward the average.
+                    averageRating: { $avg: { $cond: [{ $gt: ["$rating.count", 0] }, "$rating.average", null] } },
+                },
+            },
+        ])
+        .toArray();
+
+    return {
+        ok: true,
+        data: {
+            id: String(user._id),
+            name: user.name,
+            image: user.image ?? null,
+            bio: user.bio ?? null,
+            joinedAt: user.createdAt,
+            stats: {
+                productCount: stats?.productCount ?? 0,
+                totalSales: stats?.totalSales ?? 0,
+                averageRating: Math.round((stats?.averageRating ?? 0) * 10) / 10,
+            },
         },
     };
 }
@@ -733,6 +988,9 @@ async function moderateProduct(id: string, body: unknown, admin: AuthUser): Prom
 
 export default {
     listProducts,
+    getHomeSections,
+    getProductDetails,
+    getSellerProfile,
     createProduct,
     listMyProducts,
     getMyProduct,

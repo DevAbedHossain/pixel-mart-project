@@ -5,11 +5,12 @@ import catalogController from "./catalog.controller.ts";
 /** Mounted at /api/v1/products. */
 export const catalogRouter = Router();
 
-// Public: approved products only.
+// Public: approved products only. Fixed paths come before /:slug so they are not read as slugs.
 catalogRouter.get("/", catalogController.listProducts);
+catalogRouter.get("/home", catalogController.getHomeSections);
+catalogRouter.get("/sellers/:sellerId", catalogController.getSellerProfile);
 
 // Seller: manage own products. New and resubmitted products wait for admin approval.
-// Fixed paths (/mine, /admin) come before /:id so they are not read as ids.
 catalogRouter.get("/mine", verifyToken, verifySeller, catalogController.listMyProducts);
 catalogRouter.get("/mine/:id", verifyToken, verifySeller, catalogController.getMyProduct);
 catalogRouter.post("/", verifyToken, verifySeller, catalogController.createProduct);
@@ -23,3 +24,6 @@ catalogRouter.patch("/:id/status", verifyToken, verifyAdmin, catalogController.m
 
 // Seller deletes own product; admin deletes any.
 catalogRouter.delete("/:id", verifyToken, verifyRole("seller", "admin"), catalogController.deleteProduct);
+
+// Public product details. Last, so /mine, /admin, /home are matched first.
+catalogRouter.get("/:slug", catalogController.getProductDetails);
