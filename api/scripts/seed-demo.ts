@@ -32,6 +32,8 @@ interface DemoUser {
     image: string;
     bio?: string;
     phone?: string;
+    /** Embedded seller application (approved for sellers; pending/rejected demo buyers). */
+    application?: { storeName: string; storeDescription: string; categories: string[]; status: "pending" | "approved" | "rejected"; reason?: string; daysAgo: number };
 }
 
 const avatar = (n: number) => `https://i.pravatar.cc/300?img=${n}`;
@@ -40,17 +42,24 @@ const USERS: DemoUser[] = [
     { key: "admin", name: "PixelMart Admin", email: "admin@pixelmart.test", password: "Admin123", role: "admin", image: avatar(12) },
 
     { key: "nusrat", name: "Nusrat Designs", email: "nusrat@pixelmart.test", password: "Seller123", role: "seller", image: avatar(47),
-      bio: "Product designer making clean UI kits and website templates for startups.", phone: "+8801711000001" },
+      bio: "Product designer making clean UI kits and website templates for startups.", phone: "+8801711000001",
+      application: { storeName: "Nusrat Designs", storeDescription: "Clean, modern UI kits and website templates for startups and SaaS teams.", categories: ["ui-kits", "website-templates"], status: "approved", daysAgo: 90 } },
     { key: "codecraft", name: "CodeCraft BD", email: "codecraft@pixelmart.test", password: "Seller123", role: "seller", image: avatar(53),
-      bio: "Full-stack developers shipping production-ready starters and source code.", phone: "+8801711000002" },
+      bio: "Full-stack developers shipping production-ready starters and source code.", phone: "+8801711000002",
+      application: { storeName: "CodeCraft BD", storeDescription: "Production-ready MERN, Next.js and Express starters with clear documentation.", categories: ["source-code", "website-templates"], status: "approved", daysAgo: 88 } },
     { key: "pulse", name: "Pixel Pulse Studio", email: "pulse@pixelmart.test", password: "Seller123", role: "seller", image: avatar(32),
-      bio: "Illustrators and graphic designers. Icons, mockups and illustration packs.", phone: "+8801711000003" },
+      bio: "Illustrators and graphic designers. Icons, mockups and illustration packs.", phone: "+8801711000003",
+      application: { storeName: "Pixel Pulse Studio", storeDescription: "Icon sets, device mockups and illustration packs made by a small design studio.", categories: ["graphics", "illustrations"], status: "approved", daysAgo: 86 } },
     { key: "inkwell", name: "Inkwell Press", email: "inkwell@pixelmart.test", password: "Seller123", role: "seller", image: avatar(25),
-      bio: "Practical e-books and presentation templates for makers and founders.", phone: "+8801711000004" },
+      bio: "Practical e-books and presentation templates for makers and founders.", phone: "+8801711000004",
+      application: { storeName: "Inkwell Press", storeDescription: "Practical e-books and pitch-ready presentation templates for founders and freelancers.", categories: ["e-books", "presentation-templates"], status: "approved", daysAgo: 80 } },
 
     { key: "rahim", name: "Rahim Uddin", email: "rahim@pixelmart.test", password: "Buyer123", role: "buyer", image: avatar(15) },
-    { key: "fatima", name: "Fatima Akter", email: "fatima@pixelmart.test", password: "Buyer123", role: "buyer", image: avatar(44) },
-    { key: "tanvir", name: "Tanvir Hasan", email: "tanvir@pixelmart.test", password: "Buyer123", role: "buyer", image: avatar(59) },
+    { key: "fatima", name: "Fatima Akter", email: "fatima@pixelmart.test", password: "Buyer123", role: "buyer", image: avatar(44), phone: "+8801811000006",
+      application: { storeName: "Fatima Fonts", storeDescription: "Hand-lettered display fonts and matching social media templates.", categories: ["graphics"], status: "pending", daysAgo: 2 } },
+    { key: "tanvir", name: "Tanvir Hasan", email: "tanvir@pixelmart.test", password: "Buyer123", role: "buyer", image: avatar(59), phone: "+8801811000007",
+      application: { storeName: "Tanvir Templates", storeDescription: "WordPress themes for small businesses and personal blogs.", categories: ["website-templates"], status: "rejected",
+        reason: "Please add a portfolio link so we can review samples of your work.", daysAgo: 6 } },
     { key: "sadia", name: "Sadia Islam", email: "sadia@pixelmart.test", password: "Buyer123", role: "buyer", image: avatar(36) },
     { key: "arif", name: "Arif Chowdhury", email: "arif@pixelmart.test", password: "Buyer123", role: "buyer", image: avatar(68) },
 ];
@@ -194,9 +203,35 @@ async function ensureUser(user: DemoUser): Promise<string> {
         doc = await users.findOne({ email: user.email });
         if (doc === null) throw new Error(`Could not create ${user.email}`);
     }
+    const app = user.application;
+    const submittedAt = app ? new Date(Date.now() - app.daysAgo * DAY) : null;
+    const sellerApplication = app
+        ? {
+              storeName: app.storeName,
+              storeDescription: app.storeDescription,
+              phone: user.phone ?? "+8801700000000",
+              portfolioUrl: null,
+              categories: app.categories,
+              status: app.status,
+              rejectionReason: app.reason ?? null,
+              submittedAt,
+              reviewedAt: app.status === "pending" ? null : new Date(submittedAt!.getTime() + DAY),
+              reviewedBy: app.status === "pending" ? null : "seed",
+          }
+        : null;
     await users.updateOne(
         { _id: doc._id },
-        { $set: { role: user.role, status: "active", name: user.name, image: user.image, bio: user.bio ?? null, phone: user.phone ?? null } }
+        {
+            $set: {
+                role: user.role,
+                status: "active",
+                name: user.name,
+                image: user.image,
+                bio: user.bio ?? null,
+                phone: user.phone ?? null,
+                sellerApplication,
+            },
+        }
     );
     return String(doc._id);
 }
