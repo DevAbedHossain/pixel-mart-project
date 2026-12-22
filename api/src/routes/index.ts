@@ -2,6 +2,7 @@ import { Router, type Request, type Response } from 'express';
 import { db } from '../config/db.ts';
 import { catalogRouter } from '../modules/catalog/catalog.route.ts';
 import { paymentRouter } from '../modules/payment/payment.route.ts';
+import { categoryRouter } from '../modules/category/category.route.ts';
 
 const router = Router();
 
@@ -23,6 +24,7 @@ router.get('/health', async (req: Request, res: Response) => {
 });
 
 // Module routers (API_ENDPOINTS.md).
+router.use('/categories', categoryRouter);
 router.use('/products', catalogRouter);
 router.use('/payments', paymentRouter);
 
