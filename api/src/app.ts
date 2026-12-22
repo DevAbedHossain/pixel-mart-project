@@ -2,6 +2,7 @@ import express, { type Express, type NextFunction, type Request, type Response }
 import cors from 'cors';
 import router from './routes/index.ts';
 import { env } from './config/env.ts';
+import { authHandler } from './modules/identity/auth.ts';
 
 const app: Express = express();
 
@@ -14,6 +15,10 @@ app.use((req: Request, res: Response, next: NextFunction) => {
 });
 
 app.use(cors({ origin: env.client_origin, credentials: true }));
+
+// Better Auth owns /api/auth/* (sign-up, sign-in, sign-out, get-session).
+// Mounted before the body parsers so it reads the raw request body itself.
+app.use('/api/auth', authHandler);
 
 app.use(express.urlencoded({ extended: true }));
 

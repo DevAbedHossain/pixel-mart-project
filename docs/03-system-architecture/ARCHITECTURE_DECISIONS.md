@@ -6,11 +6,11 @@
 ## 1. Open Decisions
 | ID | Decision needed | Options | Blocks | Owner | Priority |
 |----|-----------------|---------|--------|-------|----------|
-| **D-09** | **Which six collections are mandatory** (C-03) | From the brief | All of 04-database, schemas, indexes, data-dependent APIs | Brief | **BLOCKING** |
-| D-01 | Tech stack, **remaining part**: frontend framework, auth provider, UI library (backend decided, see §2) | From the brief | Client scaffold, auth details | Brief / owner | **BLOCKING** for client |
+| **D-09** | **Which six collections are mandatory** (C-03). **Current usage (2026-12-22): all 6 taken** — `user`, `session`, `account`, `verification` (Better Auth), `products`, `orders` (payments embedded). No room for onboarding, downloads or categories collections; the brief may name a different six | From the brief | All of 04-database, schemas, indexes, data-dependent APIs | Brief | **BLOCKING** |
+| D-01 | Tech stack, **remaining part**: frontend framework, UI library (backend and auth decided, see §2) | From the brief | Client scaffold | Brief / owner | **BLOCKING** for client |
 | D-02 | Full feature list; mandatory / optional / challenge split; search and filter scope | From the brief | Scope, AC-11, discovery APIs | Brief | High |
 | D-03 | How a user becomes a seller | Self-serve · Admin approval | M3, onboarding API | Owner | High |
-| D-04 | Payment: provider; cart vs single item; currency; test or live mode; repeat and self purchase; refunds | From the brief / owner | M6, checkout API, BR-10 | Owner | High |
+| D-04 | Payment, **remaining part**: cart vs single item (built: single item), repeat purchase (built default: blocked), refunds (built: none), live mode date (provider decided, see §2) | Owner | M6, BR-10 | Owner | Medium |
 | D-05 | Download delivery: link lifetime, download limits, who besides buyer may download | Signed URL (5–15 min) · streamed through API | M7, AC-13 | Owner | Medium |
 | D-06 | Product fields, file types, size limits, price rules (free allowed?), deleting sold products | — | M4, validation, E-03 | Owner | High |
 | D-07 | Admin capabilities | Users, sellers, products, orders management | M8, admin APIs | Brief / owner | Medium |
@@ -25,6 +25,8 @@
 | ID | Decision | Date | Source |
 |----|----------|------|--------|
 | D-01 (backend) | Backend: Node.js + Express 5 + TypeScript (run with tsx), MongoDB via the official driver, dotenv, cors; layout follows the owner's reference repo; backend folder `api/`. Validation and test libraries to be chosen when needed | 2026-12-21 | Project owner (to re-verify against the brief) |
+| D-01 (auth) | Authentication: Better Auth (email/password, httpOnly session cookie, MongoDB adapter, `role` server-owned, default `buyer`), mounted at `/api/auth/*`. Uses 4 collections (`user`, `session`, `account`, `verification`) of the six allowed. MongoDB driver pinned to v7 for compatibility | 2026-12-22 | Project owner, chosen over a 1-collection custom JWT after the collection cost was explained |
+| D-04 (provider) | Payment provider: SSLCommerz (sandbox until go-live), currency BDT. Payment details embedded in `orders` (no separate `payments` collection). Success callback and IPN both verify with the SSLCommerz validation API | 2026-12-22 | Project owner |
 
 ## 3. Architecture Decision Records (`REC`, status: Proposed)
 | ADR | Decision | Reason | Depends on |

@@ -1,5 +1,7 @@
 import { Router, type Request, type Response } from 'express';
 import { db } from '../config/db.ts';
+import { catalogRouter } from '../modules/catalog/catalog.route.ts';
+import { paymentRouter } from '../modules/payment/payment.route.ts';
 
 const router = Router();
 
@@ -20,7 +22,8 @@ router.get('/health', async (req: Request, res: Response) => {
     }
 });
 
-// Module routers are mounted here as they are built, e.g.:
-// router.use('/products', productRouter);
+// Module routers (API_ENDPOINTS.md).
+router.use('/products', catalogRouter);
+router.use('/payments', paymentRouter);
 
 export default router;

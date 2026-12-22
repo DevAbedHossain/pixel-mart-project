@@ -1,0 +1,89 @@
+import type { ObjectId } from "mongodb";
+import { db } from "../../config/db.ts";
+import type { Money } from "../catalog/catalog.model.ts";
+
+/* ---------- Database document ---------- */
+
+/** Order lifecycle (ORDER_AND_PAYMENT_FLOW.md §2). `paid` is final; refunds are out of scope (D-04). */
+export type OrderStatus = "pending" | "paid" | "failed" | "cancelled";
+
+/** Snapshot of the product at purchase time, so later edits never change history (ADR-07). */
+export interface OrderItem {
+    productId: ObjectId;
+    sellerId: string;
+    titleSnapshot: string;
+    priceSnapshot: Money;
+}
+
+/** SSLCommerz transaction details, embedded in the order (DN-05). */
+export interface OrderPayment {
+    provider: "sslcommerz";
+    /** Our transaction id sent to SSLCommerz; unique per order. */
+    tranId: string;
+    /** Hosted payment page, kept so an idempotent retry can return it again. */
+    gatewayUrl: string | null;
+    /** SSLCommerz validation id, set once the payment is verified. */
+    valId: string | null;
+    verifiedAt: Date | null;
+}
+
+/**
+ * Order document. Payment details are embedded instead of using a separate
+ * `payments` collection: Better Auth already uses 4 of the 6 allowed
+ * collections (C-03). The collection name stays provisional until D-09.
+ */
+export interface Order {
+    _id: ObjectId;
+    buyerId: string;
+    items: OrderItem[];
+    total: Money;
+    status: OrderStatus;
+    /** Client-generated UUID; unique per buyer (E-06). */
+    idempotencyKey: string;
+    payment: OrderPayment;
+    paidAt: Date | null;
+    createdAt: Date;
+    updatedAt: Date;
+}
+
+export const orderCollection = db.collection<Order>("orders");
+
+/** Unique indexes back the idempotency rules (INDEXING_STRATEGY.md, S-06). */
+export async function createOrderIndexes(): Promise<void> {
+    await orderCollection.createIndexes([
+        { key: { buyerId: 1, idempotencyKey: 1 }, name: "uniq_buyer_idempotency_key", unique: true },
+        { key: { "payment.tranId": 1 }, name: "uniq_payment_tran_id", unique: true },
+        { key: { buyerId: 1, status: 1, createdAt: -1 }, name: "buyer_status_created" },
+    ]);
+}
+
+/* ---------- Service result (ERROR_HANDLING.md) ---------- */
+
+export interface ServiceError {
+    status: number;
+    code: string;
+    message: string;
+}
+
+export type ServiceResult<T> = { ok: true; data: T } | ({ ok: false } & ServiceError);
+
+/* ---------- Responses (REQUEST_RESPONSE_CONTRACTS.md, EP-18 / EP-20) ---------- */
+
+export interface CheckoutResponse {
+    order: { id: string; status: OrderStatus; total: Money };
+    payment: { redirectUrl: string };
+}
+
+export interface OrderView {
+    id: string;
+    status: OrderStatus;
+    items: { productId: string; title: string; price: Money }[];
+    total: Money;
+    paidAt: Date | null;
+    createdAt: Date;
+}
+
+/** Where the browser goes after an SSLCommerz callback. */
+export interface CallbackOutcome {
+    orderId: string | null;
+}

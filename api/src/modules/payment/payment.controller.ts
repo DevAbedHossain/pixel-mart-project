@@ -1,0 +1,83 @@
+import type { Request, Response } from "express";
+import { env } from "../../config/env.ts";
+import type { AuthUser } from "../identity/auth.guard.ts";
+import paymentService from "./payment.service.ts";
+import type { CallbackOutcome, ServiceError } from "./payment.model.ts";
+
+function requestIdOf(res: Response): string {
+    return typeof res.locals?.requestId === "string" ? res.locals.requestId : "req_unknown";
+}
+
+function authUserOf(res: Response): AuthUser {
+    // Set by requireRole; these handlers are only reachable behind it.
+    return res.locals.authUser as AuthUser;
+}
+
+/** Sends the standard error envelope (API_STANDARDS.md §3). */
+function sendError(res: Response, error: ServiceError): void {
+    res.status(error.status).send({
+        success: false,
+        error: { code: error.code, message: error.message, requestId: requestIdOf(res) },
+    });
+}
+
+/** Sends the browser back to the client's payment result page (SITEMAP.md /checkout/result). */
+function redirectToResult(res: Response, outcome: CallbackOutcome): void {
+    const url = new URL("/checkout/result", env.client_origin);
+    if (outcome.orderId) url.searchParams.set("orderId", outcome.orderId);
+    res.redirect(303, url.toString());
+}
+
+/** POST /api/v1/payments/checkout  body: { productId }  header: Idempotency-Key */
+async function checkout(req: Request, res: Response): Promise<void> {
+    const result = await paymentService.checkout(req.body, req.header("Idempotency-Key"), authUserOf(res));
+
+    if (!result.ok) {
+        sendError(res, result);
+        return;
+    }
+
+    res.status(201).send({ success: true, data: result.data });
+}
+
+/** GET /api/v1/payments/orders/:orderId — status for the payment result page. */
+async function getOrder(req: Request, res: Response): Promise<void> {
+    const result = await paymentService.getOrder(String(req.params.orderId), authUserOf(res));
+
+    if (!result.ok) {
+        sendError(res, result);
+        return;
+    }
+
+    res.send({ success: true, data: result.data });
+}
+
+/** POST /api/v1/payments/success — SSLCommerz browser callback. */
+async function success(req: Request, res: Response): Promise<void> {
+    redirectToResult(res, await paymentService.confirmPayment(req.body));
+}
+
+/** POST /api/v1/payments/fail — SSLCommerz browser callback. */
+async function failure(req: Request, res: Response): Promise<void> {
+    redirectToResult(res, await paymentService.closePayment(req.body, "failed"));
+}
+
+/** POST /api/v1/payments/cancel — SSLCommerz browser callback. */
+async function cancel(req: Request, res: Response): Promise<void> {
+    redirectToResult(res, await paymentService.closePayment(req.body, "cancelled"));
+}
+
+/** POST /api/v1/payments/ipn — SSLCommerz server-to-server notification. Always 200 so it isn't retried forever. */
+async function ipn(req: Request, res: Response): Promise<void> {
+    await paymentService.confirmPayment(req.body);
+    res.status(200).send({ received: true });
+}
+
+export default {
+    checkout,
+    getOrder,
+    success,
+    failure,
+    cancel,
+    ipn,
+};
