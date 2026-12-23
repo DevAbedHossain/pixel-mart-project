@@ -17,6 +17,7 @@ export type ApiResult<T> =
 export async function apiFetch<T>(path: string, init: RequestInit = {}): Promise<ApiResult<T>> {
   try {
     const res = await fetch(`${API_URL}/api/v1${path}`, {
+      cache: "no-store", // signed-in data must never come from the browser cache
       ...init,
       credentials: "include",
       headers: { ...(init.body ? { "Content-Type": "application/json" } : {}), ...init.headers },
@@ -69,3 +70,17 @@ export const getMyApplication = () => apiFetch<MyApplication>("/seller-applicati
 
 export const submitApplication = (input: ApplicationInput) =>
   apiFetch<MyApplication>("/seller-applications", { method: "POST", body: JSON.stringify(input) });
+
+/* ---------- Cart ---------- */
+
+export interface CartLine {
+  productId: string;
+  slug: string | null;
+  name: string;
+  available: boolean;
+}
+
+export const getCart = () => apiFetch<{ items: CartLine[] }>("/cart");
+
+export const addToCart = (productId: string) =>
+  apiFetch<{ items: CartLine[] }>("/cart/items", { method: "POST", body: JSON.stringify({ productId }) });

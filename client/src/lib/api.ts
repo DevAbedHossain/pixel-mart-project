@@ -57,6 +57,46 @@ export interface Review {
   product: { name: string; slug: string };
 }
 
+export interface ProductDetails extends Omit<ProductCard, "seller"> {
+  shortDescription: string;
+  description: string;
+  previewImages: string[];
+  fileType: string;
+  fileSize: number;
+  tags: string[];
+  seller: { id: string; name: string; image: string | null };
+  createdAt: string;
+  updatedAt: string;
+  related: ProductCard[];
+}
+
+export interface SellerProfile {
+  id: string;
+  name: string;
+  image: string | null;
+  bio: string | null;
+  joinedAt: string;
+  stats: { productCount: number; totalSales: number; averageRating: number };
+}
+
+/** A lookup that can tell "doesn't exist" (show 404) apart from "API down" (show an error). */
+export type Lookup<T> = { status: "ok"; data: T } | { status: "not_found" } | { status: "error" };
+
+async function lookup<T>(path: string): Promise<Lookup<T>> {
+  try {
+    const res = await fetch(`${API_URL}/api/v1${path}`, { next: { revalidate: 60 } });
+    if (res.status === 404 || res.status === 400) return { status: "not_found" };
+    const body = (await res.json()) as { success: boolean; data: T };
+    return res.ok && body.success ? { status: "ok", data: body.data } : { status: "error" };
+  } catch {
+    return { status: "error" };
+  }
+}
+
+export const getProduct = (slug: string) => lookup<ProductDetails>(`/products/${encodeURIComponent(slug)}`);
+
+export const getSellerProfile = (id: string) => lookup<SellerProfile>(`/products/sellers/${encodeURIComponent(id)}`);
+
 /* ---------- Fetching ---------- */
 
 async function getData<T>(path: string): Promise<T | null> {
@@ -93,3 +133,7 @@ export async function getProductTotal(): Promise<number | null> {
 export async function getLatestReviews(): Promise<Review[]> {
   return (await getData<Review[]>("/reviews/latest")) ?? [];
 }
+
+/** A seller's approved products, newest first (first 48). */
+export const getSellerProducts = async (sellerId: string) =>
+  (await getData<{ items: ProductCard[] }>(`/products?seller=${encodeURIComponent(sellerId)}&limit=48`))?.items ?? null;

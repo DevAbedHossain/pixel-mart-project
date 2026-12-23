@@ -1,5 +1,6 @@
 import Image from "next/image";
 import Link from "next/link";
+import { ArrowRight } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Rating } from "@/components/shared/rating";
 import type { ProductCard as Product } from "@/lib/api";
@@ -7,8 +8,8 @@ import { formatPrice } from "@/lib/format";
 
 /**
  * Product card used in every grid: equal height, 4:3 thumbnail, category, name,
- * seller, rating and price (regular price struck through when discounted).
- * The whole card is one link to the details page.
+ * seller, rating, price (regular price struck through when discounted) and a View details button.
+ * The whole card is one link to the details page; the button is its visible call to action.
  */
 export function ProductCard({ product, priority = false }: { product: Product; priority?: boolean }) {
   const discounted = product.discountPrice !== null;
@@ -56,6 +57,14 @@ export function ProductCard({ product, priority = false }: { product: Product; p
             </span>
           </p>
         </div>
+
+        <span
+          aria-hidden
+          className="mt-2 inline-flex h-9 items-center justify-center gap-1.5 rounded-lg border bg-background text-sm font-medium transition-colors group-hover:border-primary group-hover:bg-primary group-hover:text-primary-foreground"
+        >
+          View details
+          <ArrowRight className="size-4 transition-transform group-hover:translate-x-0.5" />
+        </span>
       </div>
     </Link>
   );
