@@ -74,6 +74,11 @@ export interface PurchaseDetails {
         transactionId: string;
         validationId: string | null;
         validatedAt: Date | null;
+        /** Card or wallet type as SSLCommerz reports it, e.g. "VISA-Dutch Bangla". Never the card number. */
+        method: string | null;
+        bankTransactionId: string | null;
+        /** Reason the payment failed or was cancelled. */
+        failureReason: string | null;
     };
     createdAt: Date;
     paidAt: Date | null;

@@ -1,11 +1,12 @@
 import { ObjectId, MongoServerError } from "mongodb";
-import SSLCommerzPayment from "sslcommerz-lts";
+import SSLCommerzPayment, { type SSLCommerzInitResponse } from "sslcommerz-lts";
 import { env } from "../../config/env.ts";
 import { productCollection } from "../catalog/catalog.model.ts";
 import { buildCart, readCart, removeFromCart } from "../cart/cart.service.ts";
 import type { AuthUser } from "../identity/auth.guard.ts";
 import {
     orderCollection,
+    paymentCollection,
     type BillingDetails,
     type CallbackOutcome,
     type CheckoutPreview,
@@ -13,6 +14,8 @@ import {
     type FieldIssue,
     type Order,
     type OrderView,
+    type Payment,
+    type PaymentEventType,
     type ServiceResult,
 } from "./payment.model.ts";
 
@@ -29,6 +32,12 @@ const CURRENCY = "USD";
 /** Same limit as the cart. */
 const ITEMS_MAX = 20;
 
+/** Platform commission on each successful sale (brief: "10% of each successful product sale"). */
+export const COMMISSION_RATE = 0.1;
+
+/** An unpaid checkout is closed after this long (the buyer left the payment page). */
+const PENDING_TTL_MS = 60 * 60 * 1000;
+
 const fail = (status: number, code: string, message: string, details?: FieldIssue[]): ServiceResult<never> => ({
     ok: false,
     status,
@@ -40,6 +49,24 @@ const fail = (status: number, code: string, message: string, details?: FieldIssu
 const sameSet = (a: string[], b: string[]) => a.length === b.length && a.every((id) => b.includes(id));
 
 const orderProductIds = (order: Order) => order.items.map((item) => String(item.productId));
+
+/** Adds one entry to a payment's audit trail, plus any field changes. */
+async function logPayment(
+    filter: { tranId: string } | { orderId: ObjectId },
+    type: PaymentEventType,
+    note: string | null,
+    set: Partial<Payment> = {}
+): Promise<void> {
+    const now = new Date();
+    await paymentCollection.updateOne(filter, {
+        $set: { ...set, updatedAt: now },
+        $push: { events: { $each: [{ type, at: now, note }], $slice: -50 } },
+    });
+}
+
+/** Gateway text we keep for support: plain, short, single line. */
+const cleanNote = (value: unknown) =>
+    typeof value === "string" && value.trim() ? value.replace(/[^\w\s.,:()'/-]/g, "").replace(/\s+/g, " ").trim().slice(0, 200) || null : null;
 
 /* ---------- Input ---------- */
 
@@ -127,17 +154,21 @@ async function openGatewaySession(order: Order, buyer: AuthUser, billing: Billin
             cus_postcode: billing.postcode,
             cus_country: billing.country,
         })
-        .catch((err: unknown) => ({ failedreason: String(err) }) as { GatewayPageURL?: string; failedreason?: string });
+        .catch((err: unknown): SSLCommerzInitResponse => ({ failedreason: String(err) }));
 
     if (!response.GatewayPageURL) {
         console.error("SSLCommerz init failed", { orderId: String(order._id), reason: response.failedreason });
+        await logPayment({ orderId: order._id }, "session_failed", cleanNote(response.failedreason ?? response.message));
         return fail(502, "UPSTREAM_ERROR", "The payment gateway is not reachable right now. Please try again.");
     }
 
-    await orderCollection.updateOne(
-        { _id: order._id },
-        { $set: { "payment.gatewayUrl": response.GatewayPageURL, updatedAt: new Date() } }
-    );
+    await Promise.all([
+        orderCollection.updateOne(
+            { _id: order._id },
+            { $set: { "payment.gatewayUrl": response.GatewayPageURL, updatedAt: new Date() } }
+        ),
+        logPayment({ orderId: order._id }, "session_opened", null, { sessionKey: cleanNote(response.sessionkey) }),
+    ]);
 
     return { ok: true, data: response.GatewayPageURL };
 }
@@ -253,10 +284,20 @@ async function checkout(
     // can't be reused. Older open orders for these products are closed (BR-10, E-10);
     // if one of them is still paid late, confirmPayment upgrades it (E-12).
     const productObjectIds = productIds.map((id) => new ObjectId(id));
-    await orderCollection.updateMany(
-        { buyerId: buyer.userId, status: "pending", "items.productId": { $in: productObjectIds } },
-        { $set: { status: "cancelled", updatedAt: now } }
-    );
+    const superseded = await orderCollection
+        .find({ buyerId: buyer.userId, status: "pending", "items.productId": { $in: productObjectIds } }, { projection: { _id: 1 } })
+        .toArray();
+    if (superseded.length > 0) {
+        const ids = superseded.map((order) => order._id);
+        await orderCollection.updateMany({ _id: { $in: ids }, status: "pending" }, { $set: { status: "cancelled", updatedAt: now } });
+        await paymentCollection.updateMany(
+            { orderId: { $in: ids }, status: "initiated" },
+            {
+                $set: { status: "cancelled", failureReason: "Replaced by a newer checkout.", updatedAt: now },
+                $push: { events: { type: "superseded", at: now, note: null } },
+            }
+        );
+    }
 
     const products = await productCollection
         .find({ _id: { $in: productObjectIds } }, { projection: { sellerId: 1 } })
@@ -267,15 +308,22 @@ async function checkout(
     const order: Order = {
         _id: orderId,
         buyerId: buyer.userId,
-        items: view.items.map((item) => ({
-            productId: new ObjectId(item.productId),
-            sellerId: sellerOf.get(item.productId) ?? item.seller!.id,
-            titleSnapshot: item.name,
-            priceSnapshot: item.finalPrice!,
-        })),
+        items: view.items.map((item) => {
+            const price = item.finalPrice!;
+            const commission = Math.round(price.amount * COMMISSION_RATE);
+            return {
+                productId: new ObjectId(item.productId),
+                sellerId: sellerOf.get(item.productId) ?? item.seller!.id,
+                titleSnapshot: item.name,
+                priceSnapshot: price,
+                commission: { amount: commission, currency: price.currency },
+                sellerEarning: { amount: price.amount - commission, currency: price.currency },
+            };
+        }),
         subtotal: view.summary.subtotal,
         discount: view.summary.discount,
         total: view.summary.total,
+        commissionRate: COMMISSION_RATE,
         status: "pending",
         idempotencyKey,
         payment: { provider: "sslcommerz", tranId: `PM${orderId.toHexString()}`, gatewayUrl: null, valId: null, verifiedAt: null },
@@ -294,6 +342,25 @@ async function checkout(
         }
         throw err;
     }
+
+    // The transaction record, filled in as SSLCommerz reports back.
+    await paymentCollection.insertOne({
+        _id: new ObjectId(),
+        orderId: order._id,
+        buyerId: buyer.userId,
+        buyerName: buyer.name,
+        buyerEmail: buyer.email,
+        gateway: "SSLCommerz",
+        tranId: order.payment.tranId,
+        amount: order.total,
+        status: "initiated",
+        sessionKey: null,
+        validation: null,
+        failureReason: null,
+        events: [],
+        createdAt: now,
+        updatedAt: now,
+    });
 
     const opened = await openGatewaySession(order, buyer, billing);
     if (!opened.ok) return opened;
@@ -347,29 +414,37 @@ function readIds(body: unknown): { tranId: string | null; valId: string | null }
     return { tranId: clean(record.tran_id), valId: clean(record.val_id) };
 }
 
+const toMoney = (value: string | undefined, currency: string | undefined) =>
+    value !== undefined && currency && Number.isFinite(Number(value))
+        ? { amount: Math.round(Number(value) * 100), currency }
+        : null;
+
 /**
  * Verifies a payment with the SSLCommerz validation API and marks the order
  * paid exactly once (ADR-04, S-05). Used by both the browser success callback
  * and the server-to-server IPN. A late payment also upgrades a failed or
  * cancelled order (E-12); a paid order is never changed.
  */
-async function confirmPayment(body: unknown): Promise<CallbackOutcome> {
+async function confirmPayment(body: unknown, source: "success" | "ipn"): Promise<CallbackOutcome> {
     const { tranId, valId } = readIds(body);
     if (tranId === null || valId === null) {
         console.warn("Payment confirm NO_OP: missing or invalid tran_id/val_id");
-        return { orderId: null };
+        return { orderId: null, status: null };
     }
 
     const order = await orderCollection.findOne({ "payment.tranId": tranId });
     if (order === null) {
         console.warn("Payment confirm NO_OP: unknown tran_id", { tranId });
-        return { orderId: null };
+        return { orderId: null, status: null };
     }
     const orderId = String(order._id);
-    if (order.status === "paid") return { orderId };
+    if (order.status === "paid") {
+        await logPayment({ tranId }, source, "Already paid; nothing changed.");
+        return { orderId, status: "paid" };
+    }
 
     const sslcz = gateway();
-    if (sslcz === null) return { orderId };
+    if (sslcz === null) return { orderId, status: order.status };
 
     // SSLCommerz settles in BDT: `amount`/`currency` are the BDT settlement and
     // `currency_amount`/`currency_type` are what we charged (USD).
@@ -385,7 +460,8 @@ async function confirmPayment(body: unknown): Promise<CallbackOutcome> {
 
     if (!verified) {
         console.error("Payment confirm NO_OP: validation failed", { orderId, status: validation?.status });
-        return { orderId };
+        await logPayment({ tranId }, "validation_failed", `${source}: gateway said ${cleanNote(validation?.status) ?? "nothing"}`);
+        return { orderId, status: order.status };
     }
 
     const now = new Date();
@@ -408,29 +484,80 @@ async function confirmPayment(body: unknown): Promise<CallbackOutcome> {
         await Promise.all([
             productCollection.updateMany({ _id: { $in: productIds } }, { $inc: { totalSales: 1 } }),
             removeFromCart(order.buyerId, productIds),
+            logPayment({ tranId }, source, order.status === "pending" ? null : `Late payment; order was ${order.status}.`, {
+                status: "paid",
+                failureReason: null,
+                validation: {
+                    valId,
+                    gatewayStatus: validation.status!,
+                    bankTranId: cleanNote(validation.bank_tran_id),
+                    cardType: cleanNote(validation.card_type),
+                    cardBrand: cleanNote(validation.card_brand),
+                    cardIssuer: cleanNote(validation.card_issuer),
+                    cardIssuerCountry: cleanNote(validation.card_issuer_country),
+                    chargedAmount: order.total,
+                    settledAmount: toMoney(validation.amount, cleanNote(validation.currency) ?? undefined),
+                    storeAmount: toMoney(validation.store_amount, cleanNote(validation.currency) ?? undefined),
+                    currencyRate: Number.isFinite(Number(validation.currency_rate)) ? Number(validation.currency_rate) : null,
+                    riskLevel: cleanNote(validation.risk_level),
+                    riskTitle: cleanNote(validation.risk_title),
+                    gatewayTranDate: cleanNote(validation.tran_date),
+                    validatedAt: now,
+                },
+            }),
         ]);
         if (order.status !== "pending") {
             console.warn("Late payment upgraded order to paid", { orderId, from: order.status });
         }
     }
 
-    return { orderId };
+    return { orderId, status: "paid" };
 }
 
 /** Fail / cancel callbacks: only a still-pending order changes (never a paid one). */
 async function closePayment(body: unknown, status: "failed" | "cancelled"): Promise<CallbackOutcome> {
     const { tranId } = readIds(body);
-    if (tranId === null) return { orderId: null };
+    if (tranId === null) return { orderId: null, status: null };
+
+    const record = typeof body === "object" && body !== null ? (body as Record<string, unknown>) : {};
+    const reason = cleanNote(record.error) ?? (status === "cancelled" ? "Cancelled by the buyer." : "Payment was not completed.");
 
     const order = await orderCollection.findOneAndUpdate(
         { "payment.tranId": tranId, status: "pending" },
         { $set: { status, updatedAt: new Date() } },
         { returnDocument: "after" }
     );
-    if (order !== null) return { orderId: String(order._id) };
+    if (order !== null) {
+        await logPayment({ tranId }, status === "failed" ? "fail" : "cancel", reason, { status, failureReason: reason });
+        return { orderId: String(order._id), status };
+    }
 
-    const existing = await orderCollection.findOne({ "payment.tranId": tranId }, { projection: { _id: 1 } });
-    return { orderId: existing ? String(existing._id) : null };
+    const existing = await orderCollection.findOne({ "payment.tranId": tranId }, { projection: { _id: 1, status: 1 } });
+    if (existing) await logPayment({ tranId }, status === "failed" ? "fail" : "cancel", `Ignored; order was ${existing.status}.`);
+    return { orderId: existing ? String(existing._id) : null, status: existing?.status ?? null };
+}
+
+/**
+ * Closes checkouts the buyer abandoned (closed the payment page). Runs on a
+ * timer. If SSLCommerz later confirms one of them, confirmPayment still marks it paid.
+ */
+export async function expireStalePayments(): Promise<number> {
+    const now = new Date();
+    const stale = await orderCollection
+        .find({ status: "pending", createdAt: { $lt: new Date(now.getTime() - PENDING_TTL_MS) } }, { projection: { _id: 1 } })
+        .toArray();
+    if (stale.length === 0) return 0;
+
+    const ids = stale.map((order) => order._id);
+    const closed = await orderCollection.updateMany({ _id: { $in: ids }, status: "pending" }, { $set: { status: "cancelled", updatedAt: now } });
+    await paymentCollection.updateMany(
+        { orderId: { $in: ids }, status: "initiated" },
+        {
+            $set: { status: "cancelled", failureReason: "Payment window expired.", updatedAt: now },
+            $push: { events: { type: "expired", at: now, note: null } },
+        }
+    );
+    return closed.modifiedCount;
 }
 
 export default {

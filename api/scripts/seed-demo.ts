@@ -19,7 +19,8 @@ import { auth } from "../src/modules/identity/auth.ts";
 import { categoryCollection } from "../src/modules/category/category.model.ts";
 import { toSlug } from "../src/modules/category/category.service.ts";
 import { createProductIndexes, productCollection, type FileType, type Product, type ProductStatus } from "../src/modules/catalog/catalog.model.ts";
-import { createOrderIndexes, orderCollection, type Order, type OrderStatus } from "../src/modules/payment/payment.model.ts";
+import { createOrderIndexes, createPaymentIndexes, orderCollection, paymentCollection, type Order, type OrderStatus, type Payment } from "../src/modules/payment/payment.model.ts";
+import { COMMISSION_RATE } from "../src/modules/payment/payment.service.ts";
 import { createReviewIndexes, reviewCollection, type Review } from "../src/modules/review/review.model.ts";
 import { env } from "../src/config/env.ts";
 
@@ -313,7 +314,7 @@ async function ensureUser(user: DemoUser): Promise<string> {
 }
 
 await client.connect();
-await Promise.all([createProductIndexes(), createOrderIndexes(), createReviewIndexes()]);
+await Promise.all([createProductIndexes(), createOrderIndexes(), createPaymentIndexes(), createReviewIndexes()]);
 
 const categories = new Map((await categoryCollection.find({ isActive: true }).toArray()).map((c) => [c.slug, c]));
 if (categories.size === 0) throw new Error("No categories. Run `npm run seed:categories` first.");
@@ -331,7 +332,11 @@ const buyerIds = USERS.filter((u) => u.role === "buyer").map((u) => ids.get(u.ke
 // Remove the old demo products together with every order and review that points at them,
 // plus the demo buyers' own orders and reviews, so nothing is left orphaned.
 const oldProductIds = (await productCollection.find({ sellerId: { $in: sellerIds } }, { projection: { _id: 1 } }).toArray()).map((p) => p._id);
-await orderCollection.deleteMany({ $or: [{ buyerId: { $in: buyerIds } }, { "items.productId": { $in: oldProductIds } }] });
+const oldOrderIds = (
+    await orderCollection.find({ $or: [{ buyerId: { $in: buyerIds } }, { "items.productId": { $in: oldProductIds } }] }, { projection: { _id: 1 } }).toArray()
+).map((o) => o._id);
+await paymentCollection.deleteMany({ $or: [{ orderId: { $in: oldOrderIds } }, { buyerId: { $in: buyerIds } }] });
+await orderCollection.deleteMany({ _id: { $in: oldOrderIds } });
 await reviewCollection.deleteMany({ $or: [{ buyerId: { $in: buyerIds } }, { productId: { $in: oldProductIds } }] });
 const removed = await productCollection.deleteMany({ sellerId: { $in: sellerIds } });
 
@@ -392,10 +397,22 @@ const orders: Order[] = ORDERS.map((o, index) => {
     return {
         _id: new ObjectId(),
         buyerId: ids.get(o.buyer)!,
-        items: items.map((p) => ({ productId: p._id, sellerId: p.sellerId, titleSnapshot: p.name, priceSnapshot: finalPriceOf(p) })),
+        items: items.map((p) => {
+            const price = finalPriceOf(p);
+            const commission = Math.round(price.amount * COMMISSION_RATE);
+            return {
+                productId: p._id,
+                sellerId: p.sellerId,
+                titleSnapshot: p.name,
+                priceSnapshot: price,
+                commission: { amount: commission, currency: price.currency },
+                sellerEarning: { amount: price.amount - commission, currency: price.currency },
+            };
+        }),
         subtotal: { amount: items.reduce((sum, p) => sum + p.price.amount, 0), currency: "USD" },
         discount: { amount: items.reduce((sum, p) => sum + p.price.amount - finalPriceOf(p).amount, 0), currency: "USD" },
         total: { amount: items.reduce((sum, p) => sum + finalPriceOf(p).amount, 0), currency: "USD" },
+        commissionRate: COMMISSION_RATE,
         status: o.status,
         idempotencyKey: `seed-${index + 1}`,
         payment: {
@@ -411,6 +428,74 @@ const orders: Order[] = ORDERS.map((o, index) => {
     };
 });
 await orderCollection.insertMany(orders);
+
+/* ---------- Payments (one SSLCommerz transaction per order) ---------- */
+
+/** Demo exchange rate for the BDT settlement figures. */
+const BDT_PER_USD = 122;
+const CARDS = ["VISA-Dutch Bangla", "MASTER-BRAC Bank", "BKASH-BKash", "NAGAD-Nagad", "VISA-City Bank"];
+
+const payments: Payment[] = orders.map((order, index) => {
+    const buyer = USERS.find((u) => ids.get(u.key) === order.buyerId)!;
+    const opened = new Date(order.createdAt.getTime() + 2_000);
+    const base = {
+        _id: new ObjectId(),
+        orderId: order._id,
+        buyerId: order.buyerId,
+        buyerName: buyer.name,
+        buyerEmail: buyer.email,
+        gateway: "SSLCommerz" as const,
+        tranId: order.payment.tranId,
+        amount: order.total,
+        sessionKey: `SEEDSESSION${index + 1}`,
+        createdAt: order.createdAt,
+    };
+    if (order.status === "paid") {
+        const settled = Math.round(order.total.amount * BDT_PER_USD);
+        return {
+            ...base,
+            status: "paid",
+            validation: {
+                valId: order.payment.valId!,
+                gatewayStatus: "VALID",
+                bankTranId: `SEEDBANK${index + 1}`,
+                cardType: CARDS[index % CARDS.length]!,
+                cardBrand: CARDS[index % CARDS.length]!.startsWith("MASTER") ? "MASTERCARD" : CARDS[index % CARDS.length]!.includes("VISA") ? "VISA" : "MOBILEBANKING",
+                cardIssuer: null,
+                cardIssuerCountry: "Bangladesh",
+                chargedAmount: order.total,
+                settledAmount: { amount: settled, currency: "BDT" },
+                storeAmount: { amount: Math.round(settled * 0.975), currency: "BDT" },
+                currencyRate: BDT_PER_USD,
+                riskLevel: "0",
+                riskTitle: "Safe",
+                gatewayTranDate: null,
+                validatedAt: order.paidAt!,
+            },
+            failureReason: null,
+            events: [
+                { type: "session_opened", at: opened, note: null },
+                { type: "success", at: order.paidAt!, note: null },
+            ],
+            updatedAt: order.paidAt!,
+        };
+    }
+    const failed = order.status === "failed";
+    const reason = failed ? "Card declined by the issuing bank." : "Cancelled by the buyer.";
+    const closedAt = new Date(order.createdAt.getTime() + 90_000);
+    return {
+        ...base,
+        status: failed ? "failed" : "cancelled",
+        validation: null,
+        failureReason: reason,
+        events: [
+            { type: "session_opened", at: opened, note: null },
+            { type: failed ? "fail" : "cancel", at: closedAt, note: reason },
+        ],
+        updatedAt: closedAt,
+    };
+});
+await paymentCollection.insertMany(payments);
 
 /* ---------- Reviews (only for products the buyer paid for) ---------- */
 
@@ -464,6 +549,7 @@ console.log(`Users: ${USERS.length} demo accounts ready.`);
 console.log(`Products: ${products.length} created (${removed.deletedCount} old demo products replaced).`, byStatus);
 const byOrderStatus = orders.reduce<Record<string, number>>((acc, o) => ({ ...acc, [o.status]: (acc[o.status] ?? 0) + 1 }), {});
 console.log(`Orders: ${orders.length} created.`, byOrderStatus);
+console.log(`Payments: ${payments.length} SSLCommerz records (one per order).`);
 console.log(`Reviews: ${reviews.length} created on ${ratings.length} products.`);
 console.log("\nDemo logins:");
 for (const role of ["admin", "seller", "buyer"] as const) {

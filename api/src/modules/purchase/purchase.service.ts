@@ -3,7 +3,7 @@ import { ObjectId, type Filter } from "mongodb";
 import { env } from "../../config/env.ts";
 import { productCollection, type Money, type Product } from "../catalog/catalog.model.ts";
 import type { AuthUser } from "../identity/auth.guard.ts";
-import { orderCollection, type Order, type OrderStatus } from "../payment/payment.model.ts";
+import { orderCollection, paymentCollection, type Order, type OrderStatus } from "../payment/payment.model.ts";
 import { reviewCollection } from "../review/review.model.ts";
 import type {
     DownloadLink,
@@ -123,9 +123,12 @@ async function getOrder(orderIdParam: string, buyer: AuthUser): Promise<ServiceR
     const order = await orderCollection.findOne({ _id: orderId, buyerId: buyer.userId });
     if (order === null) return fail(404, "NOT_FOUND", "Order not found.");
 
-    const products = await productCollection
-        .find({ _id: { $in: order.items.map((item) => item.productId) } }, { projection: { slug: 1, thumbnail: 1, sellerName: 1 } })
-        .toArray();
+    const [products, payment] = await Promise.all([
+        productCollection
+            .find({ _id: { $in: order.items.map((item) => item.productId) } }, { projection: { slug: 1, thumbnail: 1, sellerName: 1 } })
+            .toArray(),
+        paymentCollection.findOne({ orderId: order._id }, { projection: { validation: 1, failureReason: 1 } }),
+    ]);
     const byId = new Map(products.map((product) => [String(product._id), product]));
     const paid = order.status === "paid";
 
@@ -159,6 +162,9 @@ async function getOrder(orderIdParam: string, buyer: AuthUser): Promise<ServiceR
                     transactionId: order.payment.tranId,
                     validationId: order.payment.valId,
                     validatedAt: order.payment.verifiedAt,
+                    method: payment?.validation?.cardType ?? null,
+                    bankTransactionId: payment?.validation?.bankTranId ?? null,
+                    failureReason: paid ? null : (payment?.failureReason ?? null),
                 },
                 createdAt: order.createdAt,
                 paidAt: order.paidAt,

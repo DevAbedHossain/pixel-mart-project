@@ -26,9 +26,22 @@ function sendError(res: Response, error: ServiceError): void {
     });
 }
 
-/** Sends the browser back to the client's payment result page (SITEMAP.md /checkout/result). */
+/**
+ * Sends the browser to the page that matches the order's real status, which
+ * may differ from the callback (e.g. a late success after a fail).
+ * Paid → /payment/success, failed → /payment/failed, cancelled → /payment/cancelled,
+ * anything else (still confirming, unknown order) → /checkout/result.
+ */
 function redirectToResult(res: Response, outcome: CallbackOutcome): void {
-    const url = new URL("/checkout/result", env.client_origin);
+    const path =
+        outcome.status === "paid"
+            ? "/payment/success"
+            : outcome.status === "failed"
+              ? "/payment/failed"
+              : outcome.status === "cancelled"
+                ? "/payment/cancelled"
+                : "/checkout/result";
+    const url = new URL(path, env.client_origin);
     if (outcome.orderId) url.searchParams.set("orderId", outcome.orderId);
     res.redirect(303, url.toString());
 }
@@ -71,7 +84,7 @@ async function getOrder(req: Request, res: Response): Promise<void> {
 
 /** POST /api/v1/payments/success — SSLCommerz browser callback. */
 async function success(req: Request, res: Response): Promise<void> {
-    redirectToResult(res, await paymentService.confirmPayment(req.body));
+    redirectToResult(res, await paymentService.confirmPayment(req.body, "success"));
 }
 
 /** POST /api/v1/payments/fail — SSLCommerz browser callback. */
@@ -86,7 +99,7 @@ async function cancel(req: Request, res: Response): Promise<void> {
 
 /** POST /api/v1/payments/ipn — SSLCommerz server-to-server notification. Always 200 so it isn't retried forever. */
 async function ipn(req: Request, res: Response): Promise<void> {
-    await paymentService.confirmPayment(req.body);
+    await paymentService.confirmPayment(req.body, "ipn");
     res.status(200).send({ received: true });
 }
 

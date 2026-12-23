@@ -14,6 +14,10 @@ export interface OrderItem {
     sellerId: string;
     titleSnapshot: string;
     priceSnapshot: Money;
+    /** Platform's 10% of the sale price, fixed at checkout (brief: Seller Earnings). */
+    commission?: Money;
+    /** priceSnapshot − commission. */
+    sellerEarning?: Money;
     /** Set by the purchase module when the buyer downloads (paid orders only). */
     downloadCount?: number;
     lastDownloadedAt?: Date | null;
@@ -32,9 +36,8 @@ export interface OrderPayment {
 }
 
 /**
- * Order document. Payment details are embedded instead of using a separate
- * `payments` collection: Better Auth already uses 4 of the 6 allowed
- * collections (C-03). The collection name stays provisional until D-09.
+ * Order document. `payment` keeps the gateway reference the order needs; the
+ * full transaction record (validation, events) lives in the `payments` collection.
  */
 export interface Order {
     _id: ObjectId;
@@ -46,6 +49,8 @@ export interface Order {
     discount: Money;
     /** What the buyer pays; the amount sent to SSLCommerz. */
     total: Money;
+    /** Commission rate at checkout (0.1 = 10%). */
+    commissionRate?: number;
     status: OrderStatus;
     /** Client-generated UUID; unique per buyer (E-06). */
     idempotencyKey: string;
@@ -56,6 +61,74 @@ export interface Order {
 }
 
 export const orderCollection = db.collection<Order>("orders");
+
+/* ---------- Payments collection (one of the six) ---------- */
+
+/** initiated → paid | failed | cancelled. A late verified payment can still move failed/cancelled → paid (E-12). */
+export type PaymentRecordStatus = "initiated" | "paid" | "failed" | "cancelled";
+
+export type PaymentEventType = "session_opened" | "session_failed" | "success" | "ipn" | "fail" | "cancel" | "validation_failed" | "superseded" | "expired";
+
+/** Audit trail of what the gateway told us and when (brief: "validation details for support and auditing"). */
+export interface PaymentEvent {
+    type: PaymentEventType;
+    at: Date;
+    note: string | null;
+}
+
+/** What the SSLCommerz validation API confirmed. Card numbers are never stored. */
+export interface PaymentValidation {
+    valId: string;
+    /** VALID or VALIDATED. */
+    gatewayStatus: string;
+    bankTranId: string | null;
+    cardType: string | null;
+    cardBrand: string | null;
+    cardIssuer: string | null;
+    cardIssuerCountry: string | null;
+    /** Amount we charged (USD). */
+    chargedAmount: Money;
+    /** What SSLCommerz settles in BDT, before and after its fee. */
+    settledAmount: Money | null;
+    storeAmount: Money | null;
+    currencyRate: number | null;
+    riskLevel: string | null;
+    riskTitle: string | null;
+    gatewayTranDate: string | null;
+    validatedAt: Date;
+}
+
+/** One SSLCommerz transaction; each order has exactly one (a new Pay click makes a new order). */
+export interface Payment {
+    _id: ObjectId;
+    orderId: ObjectId;
+    buyerId: string;
+    /** Snapshots for the admin payments table. */
+    buyerName: string;
+    buyerEmail: string;
+    gateway: "SSLCommerz";
+    tranId: string;
+    amount: Money;
+    status: PaymentRecordStatus;
+    sessionKey: string | null;
+    validation: PaymentValidation | null;
+    /** Reason from the gateway (fail) or from us (cancelled, expired). */
+    failureReason: string | null;
+    events: PaymentEvent[];
+    createdAt: Date;
+    updatedAt: Date;
+}
+
+export const paymentCollection = db.collection<Payment>("payments");
+
+export async function createPaymentIndexes(): Promise<void> {
+    await paymentCollection.createIndexes([
+        { key: { tranId: 1 }, name: "uniq_tran_id", unique: true },
+        { key: { orderId: 1 }, name: "uniq_order", unique: true },
+        { key: { status: 1, createdAt: -1 }, name: "status_created" },
+        { key: { buyerId: 1, createdAt: -1 }, name: "buyer_created" },
+    ]);
+}
 
 /** Unique indexes back the idempotency rules (INDEXING_STRATEGY.md, S-06). */
 export async function createOrderIndexes(): Promise<void> {
@@ -127,4 +200,6 @@ export interface OrderView {
 /** Where the browser goes after an SSLCommerz callback. */
 export interface CallbackOutcome {
     orderId: string | null;
+    /** The order's status after the callback was handled. */
+    status: OrderStatus | null;
 }

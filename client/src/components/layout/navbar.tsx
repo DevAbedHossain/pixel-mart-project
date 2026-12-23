@@ -9,6 +9,7 @@ import { Sheet, SheetClose, SheetContent, SheetHeader, SheetTitle, SheetTrigger 
 import { Skeleton } from "@/components/ui/skeleton";
 import { Logo } from "@/components/shared/logo";
 import { ThemeToggle } from "@/components/layout/theme-toggle";
+import { CartButton } from "@/components/layout/cart-button";
 import { UserMenu } from "@/components/layout/user-menu";
 import { authClient, dashboardPath, type SessionUser } from "@/lib/auth-client";
 import { mainNav } from "@/lib/site";
@@ -71,6 +72,7 @@ export function Navbar() {
         </ul>
 
         <div className="ml-auto flex items-center gap-2">
+          {user?.role === "buyer" && <CartButton />}
           <ThemeToggle />
 
           {/* Desktop account area */}

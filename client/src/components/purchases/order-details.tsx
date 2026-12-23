@@ -105,7 +105,7 @@ export function OrderDetails({ orderId }: { orderId: string }) {
             <span>
               {order.status === "pending"
                 ? "This payment hasn't been confirmed. If you closed the payment page, start again."
-                : "This order wasn't paid, so nothing was charged."}
+                : `This order wasn't paid, so nothing was charged.${order.transaction.failureReason ? ` Reason: ${order.transaction.failureReason}` : ""}`}
             </span>
             <Button asChild size="sm">
               <Link href={retryHref}>
@@ -183,7 +183,9 @@ export function OrderDetails({ orderId }: { orderId: string }) {
             </h2>
             <dl className="mt-4 space-y-3 text-sm">
               <Row label="Gateway" value={order.transaction.gateway} />
+              {order.transaction.method && <Row label="Paid with" value={order.transaction.method} />}
               <CopyRow label="Transaction ID" value={order.transaction.transactionId} />
+              {order.transaction.bankTransactionId && <CopyRow label="Bank transaction ID" value={order.transaction.bankTransactionId} />}
               <CopyRow label="Validation ID" value={order.transaction.validationId} />
               <Row label="Validated" value={order.transaction.validatedAt ? formatDateTime(order.transaction.validatedAt) : "—"} />
               <CopyRow label="Full order ID" value={order.id} />

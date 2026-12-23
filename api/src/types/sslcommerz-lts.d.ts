@@ -7,6 +7,7 @@ declare module "sslcommerz-lts" {
     export interface SSLCommerzInitResponse {
         status?: string;
         GatewayPageURL?: string;
+        sessionkey?: string;
         failedreason?: string;
         message?: string;
         code?: string;
@@ -24,6 +25,17 @@ declare module "sslcommerz-lts" {
         currency?: string;
         currency_type?: string;
         currency_amount?: string;
+        currency_rate?: string;
+        store_amount?: string;
+        tran_date?: string;
+        bank_tran_id?: string;
+        /** e.g. "VISA-Dutch Bangla". Not sensitive; the masked card_no is never read. */
+        card_type?: string;
+        card_brand?: string;
+        card_issuer?: string;
+        card_issuer_country?: string;
+        risk_level?: string;
+        risk_title?: string;
     }
 
     export default class SSLCommerzPayment {

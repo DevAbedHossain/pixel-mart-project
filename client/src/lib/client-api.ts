@@ -89,10 +89,18 @@ export interface CartLine {
 
 export const getCart = () => apiFetch<{ items: CartLine[] }>("/cart");
 
-export const addToCart = (productId: string) =>
-  apiFetch<{ items: CartLine[] }>("/cart/items", { method: "POST", body: JSON.stringify({ productId }) });
+/** Fired after the cart changes, so the navbar count can refresh. */
+export const CART_CHANGED = "pixelmart:cart-changed";
+const notifyCartChanged = <T>(result: ApiResult<T>) => {
+  if (result.ok && typeof window !== "undefined") window.dispatchEvent(new Event(CART_CHANGED));
+  return result;
+};
 
-export const removeFromCart = (productId: string) => apiFetch<{ items: CartLine[] }>(`/cart/items/${productId}`, { method: "DELETE" });
+export const addToCart = (productId: string) =>
+  apiFetch<{ items: CartLine[] }>("/cart/items", { method: "POST", body: JSON.stringify({ productId }) }).then(notifyCartChanged);
+
+export const removeFromCart = (productId: string) =>
+  apiFetch<{ items: CartLine[] }>(`/cart/items/${productId}`, { method: "DELETE" }).then(notifyCartChanged);
 
 /* ---------- Checkout (SSLCommerz) ---------- */
 
@@ -210,7 +218,15 @@ export interface PurchaseDetails {
   subtotal: Money;
   discount: Money;
   total: Money;
-  transaction: { gateway: string; transactionId: string; validationId: string | null; validatedAt: string | null };
+  transaction: {
+    gateway: string;
+    transactionId: string;
+    validationId: string | null;
+    validatedAt: string | null;
+    method: string | null;
+    bankTransactionId: string | null;
+    failureReason: string | null;
+  };
   createdAt: string;
   paidAt: string | null;
 }

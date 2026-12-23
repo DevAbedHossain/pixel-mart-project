@@ -6,7 +6,7 @@
 ## 1. Open Decisions
 | ID | Decision needed | Options | Blocks | Owner | Priority |
 |----|-----------------|---------|--------|-------|----------|
-| **D-09** | **Which six collections are mandatory** (C-03). **Current usage (2026-12-22): all 6 taken** — `user`, `session`, `account`, `verification` (Better Auth), `products`, `orders` (payments embedded). No room for onboarding, downloads or categories collections; the brief may name a different six | From the brief | All of 04-database, schemas, indexes, data-dependent APIs | Brief | **BLOCKING** |
+| **D-09** | **Six collections — resolved (project owner):** `user` (Better Auth users, with embedded cart and seller application), `categories`, `products`, `orders`, `payments` (one SSLCommerz transaction per order: validation details and callback events), `reviews`. Better Auth's `session`, `account` and `verification` are login infrastructure | Project owner | 04-database, schemas, indexes | Project owner | **RESOLVED** |
 | D-01 | Tech stack, **remaining part**: frontend framework, UI library (backend and auth decided, see §2) | From the brief | Client scaffold | Brief / owner | **BLOCKING** for client |
 | D-02 | Full feature list; mandatory / optional / challenge split; search and filter scope | From the brief | Scope, AC-11, discovery APIs | Brief | High |
 | D-03 | How a user becomes a seller | Self-serve · Admin approval | M3, onboarding API | Owner | High |
