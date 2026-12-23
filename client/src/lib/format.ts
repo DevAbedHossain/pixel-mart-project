@@ -38,5 +38,18 @@ export function formatDate(iso: string): string {
   return new Date(iso).toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric", timeZone: "Asia/Dhaka" });
 }
 
+/** ISO date → "3 Oct 2026, 4:05 PM". */
+export function formatDateTime(iso: string): string {
+  return new Date(iso).toLocaleString("en-GB", {
+    day: "numeric",
+    month: "short",
+    year: "numeric",
+    hour: "numeric",
+    minute: "2-digit",
+    hour12: true,
+    timeZone: "Asia/Dhaka",
+  });
+}
+
 /** Whole-number percentage saved by a discount. */
 export const percentOff = (price: Money, discount: Money) => Math.round((1 - discount.amount / price.amount) * 100);

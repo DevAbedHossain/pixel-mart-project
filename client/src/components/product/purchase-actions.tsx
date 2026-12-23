@@ -8,7 +8,7 @@ import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { authClient, type SessionUser } from "@/lib/auth-client";
-import { addToCart, getCart } from "@/lib/client-api";
+import { addToCart, getCart, getOwnership } from "@/lib/client-api";
 
 type Busy = "cart" | "buy" | null;
 
@@ -33,6 +33,9 @@ export function PurchaseActions({ productId, sellerId, slug }: { productId: stri
     if (!isBuyer) return;
     void getCart().then((result) => {
       if (result.ok) setInCart(result.data.items.some((item) => item.productId === productId));
+    });
+    void getOwnership(productId).then((result) => {
+      if (result.ok && result.data.owned) setOwned(true);
     });
   }, [isBuyer, productId]);
 
@@ -89,8 +92,8 @@ export function PurchaseActions({ productId, sellerId, slug }: { productId: stri
     return (
       <Notice>
         You already own this product.{" "}
-        <Link href="/dashboard/buyer/purchases" className="font-medium text-primary underline-offset-4 hover:underline">
-          Go to My Purchases
+        <Link href="/dashboard/buyer/purchases?view=downloads" className="font-medium text-primary underline-offset-4 hover:underline">
+          Download it from My Purchases
         </Link>
         .
       </Notice>

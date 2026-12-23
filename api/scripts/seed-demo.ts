@@ -21,6 +21,9 @@ import { toSlug } from "../src/modules/category/category.service.ts";
 import { createProductIndexes, productCollection, type FileType, type Product, type ProductStatus } from "../src/modules/catalog/catalog.model.ts";
 import { createOrderIndexes, orderCollection, type Order, type OrderStatus } from "../src/modules/payment/payment.model.ts";
 import { createReviewIndexes, reviewCollection, type Review } from "../src/modules/review/review.model.ts";
+import { env } from "../src/config/env.ts";
+
+const DEMO_FILE_URL = new URL("/demo-downloads/pixelmart-demo-file.zip", env.client_origin).toString();
 
 /* ---------- Accounts ---------- */
 
@@ -351,8 +354,9 @@ const products: Product[] = PRODUCTS.map((p) => {
         description: p.description,
         thumbnail: image(slug, 0),
         previewImages: [1, 2, 3].map((n) => image(slug, n)),
-        // Placeholder private link; real products use the seller's own file link.
-        file: { storageKey: `https://files.pixelmart.test/private/${slug}.${p.fileType.toLowerCase()}`, fileType: p.fileType, fileSize: p.sizeMb * 1024 * 1024 },
+        // Demo products share one small real file served by the client (client/public/demo-downloads),
+        // so downloads work end to end. Real products use the seller's own file link.
+        file: { storageKey: DEMO_FILE_URL, fileType: p.fileType, fileSize: p.sizeMb * 1024 * 1024 },
         price: { amount: Math.round(p.price * 100), currency: "USD" },
         discountPrice: p.discount ? { amount: Math.round(p.discount * 100), currency: "USD" } : null,
         tags: p.tags,

@@ -10,8 +10,15 @@ export interface FieldIssue {
   message: string;
 }
 
+export interface PageMeta {
+  total: number;
+  page: number;
+  totalPages: number;
+  pageSize: number;
+}
+
 export type ApiResult<T> =
-  | { ok: true; data: T }
+  | { ok: true; data: T; meta?: PageMeta }
   | { ok: false; status: number; code: string; message: string; details: FieldIssue[] };
 
 export async function apiFetch<T>(path: string, init: RequestInit = {}): Promise<ApiResult<T>> {
@@ -23,7 +30,7 @@ export async function apiFetch<T>(path: string, init: RequestInit = {}): Promise
       headers: { ...(init.body ? { "Content-Type": "application/json" } : {}), ...init.headers },
     });
     const body = await res.json().catch(() => null);
-    if (res.ok && body?.success) return { ok: true, data: body.data as T };
+    if (res.ok && body?.success) return { ok: true, data: body.data as T, meta: body.meta as PageMeta | undefined };
     return {
       ok: false,
       status: res.status,
@@ -169,3 +176,75 @@ export const updateReview = (reviewId: string, input: { rating: number; comment:
   apiFetch<ReviewWriteResult>(`/reviews/${reviewId}`, { method: "PATCH", body: JSON.stringify(input) });
 
 export const deleteReview = (reviewId: string) => apiFetch<ReviewWriteResult>(`/reviews/${reviewId}`, { method: "DELETE" });
+
+/* ---------- Purchases (buyer dashboard) ---------- */
+
+export type PaymentStatus = "paid" | "unpaid" | "failed" | "cancelled";
+export type FulfilmentStatus = "completed" | "awaiting_payment" | "failed" | "cancelled";
+
+export interface PurchaseRow {
+  id: string;
+  purchasedAt: string;
+  products: { productId: string; title: string }[];
+  total: Money;
+  paymentStatus: PaymentStatus;
+  orderStatus: FulfilmentStatus;
+}
+
+export interface PurchaseDetails {
+  id: string;
+  status: OrderStatus;
+  paymentStatus: PaymentStatus;
+  orderStatus: FulfilmentStatus;
+  items: {
+    productId: string;
+    slug: string | null;
+    thumbnail: string | null;
+    title: string;
+    seller: { id: string; name: string | null };
+    price: Money;
+    downloadable: boolean;
+    downloadCount: number;
+    lastDownloadedAt: string | null;
+  }[];
+  subtotal: Money;
+  discount: Money;
+  total: Money;
+  transaction: { gateway: string; transactionId: string; validationId: string | null; validatedAt: string | null };
+  createdAt: string;
+  paidAt: string | null;
+}
+
+export interface LibraryItem {
+  productId: string;
+  orderId: string;
+  slug: string;
+  name: string;
+  thumbnail: string;
+  category: { name: string; slug: string };
+  seller: { id: string; name: string };
+  fileType: string;
+  fileSize: number;
+  pricePaid: Money;
+  purchasedAt: string;
+  downloadCount: number;
+  lastDownloadedAt: string | null;
+  updatedSincePurchase: boolean;
+  productUpdatedAt: string;
+  retired: boolean;
+  reviewed: boolean;
+}
+
+export const getPurchases = (page: number, status?: OrderStatus) =>
+  apiFetch<{ items: PurchaseRow[] }>(`/purchases?page=${page}${status ? `&status=${status}` : ""}`);
+
+export const getPurchase = (orderId: string) => apiFetch<{ order: PurchaseDetails }>(`/purchases/${orderId}`);
+
+export const getLibrary = (page: number) => apiFetch<{ items: LibraryItem[] }>(`/purchases/library?page=${page}`);
+
+export const getOwnership = (productId: string) =>
+  apiFetch<{ owned: boolean; orderId: string | null }>(`/purchases/owns/${productId}`);
+
+/** A 5-minute link to a purchased file. */
+export const getDownloadLink = (productId: string) =>
+  apiFetch<{ url: string; fileName: string; expiresAt: string }>(`/purchases/library/${productId}/download`, { method: "POST" });

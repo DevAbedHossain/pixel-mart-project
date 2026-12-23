@@ -123,7 +123,7 @@ export function PaymentResult({ orderId }: { orderId: string | null }) {
         <OrderCard order={order} showReview />
         <Actions>
           <Button asChild>
-            <Link href="/dashboard/buyer/purchases">Go to My Purchases</Link>
+            <Link href={`/dashboard/buyer/purchases/${order.id}`}>Download your files</Link>
           </Button>
           <Button asChild variant="outline">
             <Link href="/explore">Keep exploring</Link>
