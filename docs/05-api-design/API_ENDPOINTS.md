@@ -48,15 +48,17 @@ If an external auth provider is mandated (D-01), EP-01/EP-02 become `POST /auth/
 | ID | Method | Path | Access | Purpose | Errors |
 |----|--------|------|--------|---------|--------|
 | EP-18 | POST | `/orders/checkout` | B | Create pending order + provider payment session; header `Idempotency-Key` | 400, 401, 403, 404, 409 |
-| EP-19 | GET | `/orders` | A | My orders (paginated) | 401 |
-| EP-20 | GET | `/orders/:id` | A + O | One order and its status | 401, 404 |
+| EP-19 | GET | `/purchases?page=&status=` | B | My orders (paginated), with payment and order status | 400, 401, 403 |
+| EP-20 | GET | `/purchases/:orderId` | B + O | Order details and transaction information | 401, 403, 404 |
 | EP-21 | POST | `/payments/webhook` | Provider (signature; no cookie, CSRF or rate-limit middleware) | Payment events → verify → update order | 400 |
 
 ## M7 Digital Delivery (*D-05*)
 | ID | Method | Path | Access | Purpose | Errors |
 |----|--------|------|--------|---------|--------|
-| EP-22 | GET | `/me/library` | A | Products from paid orders | 401 |
-| EP-23 | POST | `/downloads/:productId/link` | A + entitlement | Short-lived signed download URL | 401, 403, 404 |
+| EP-22 | GET | `/purchases/library?page=` | B | Products from paid orders, with download info | 400, 401, 403 |
+| EP-23 | POST | `/purchases/library/:productId/download` | B + entitlement | 5-minute signed download URL (`GET /purchases/files/:token` redirects to the file) | 401, 403, 404, 410 |
+| EP-26 | GET | `/purchases/summary` | B | Buyer overview: totals, recent purchases, recent downloads | 401, 403 |
+| EP-27 | GET | `/purchases/owns/:productId` | B | Whether the buyer owns a product | 401, 403, 404 |
 
 ## M9 AI Recommendations (*D-11*)
 | ID | Method | Path | Access | Purpose | Errors |

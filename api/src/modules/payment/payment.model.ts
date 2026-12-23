@@ -14,6 +14,9 @@ export interface OrderItem {
     sellerId: string;
     titleSnapshot: string;
     priceSnapshot: Money;
+    /** Set by the purchase module when the buyer downloads (paid orders only). */
+    downloadCount?: number;
+    lastDownloadedAt?: Date | null;
 }
 
 /** SSLCommerz transaction details, embedded in the order (DN-05). */
@@ -60,6 +63,8 @@ export async function createOrderIndexes(): Promise<void> {
         { key: { buyerId: 1, idempotencyKey: 1 }, name: "uniq_buyer_idempotency_key", unique: true },
         { key: { "payment.tranId": 1 }, name: "uniq_payment_tran_id", unique: true },
         { key: { buyerId: 1, status: 1, createdAt: -1 }, name: "buyer_status_created" },
+        // Entitlement checks: "has this buyer paid for this product?"
+        { key: { buyerId: 1, "items.productId": 1, status: 1 }, name: "buyer_item_status" },
     ]);
 }
 
