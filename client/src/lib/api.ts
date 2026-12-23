@@ -140,7 +140,7 @@ export async function getProductTotal(): Promise<number | null> {
 
 /** Home page: the newest reviews of public products. */
 export async function getLatestReviews(): Promise<Review[]> {
-  return (await getData<Review[]>("/reviews/latest")) ?? [];
+  return (await getData<Review[]>("/reviews/latest?limit=8")) ?? [];
 }
 
 /** A seller's approved products, newest first (first 48). */

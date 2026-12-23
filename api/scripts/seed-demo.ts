@@ -1,15 +1,16 @@
 /**
- * Seeds demo data so the marketplace is not empty: an admin, sellers, buyers
- * and products across every category and status.
+ * Seeds demo data so the marketplace is not empty: an admin, sellers, buyers,
+ * products across every category and status, orders, and reviews from the
+ * buyers who paid for those products.
  *
  *   npm run seed:demo        (runs seed:categories first)
  *
- * Safe to run again: demo accounts (emails ending in @pixelmart.test) are reused,
- * and their products are deleted and created fresh. Nothing else is touched.
+ * Safe to run again: demo accounts (emails ending in @pixelmart.test) are reused;
+ * their products, orders and reviews are deleted and created fresh. Nothing else is touched.
  *
  * Accounts are created through Better Auth, so they can sign in normally.
- * Sales counts and ratings start at 0; they come from orders and reviews, never
- * from hardcoded numbers.
+ * Sales counts and ratings are calculated from the seeded orders and reviews,
+ * never hardcoded.
  */
 import { randomBytes } from "node:crypto";
 import { ObjectId } from "mongodb";
@@ -18,6 +19,8 @@ import { auth } from "../src/modules/identity/auth.ts";
 import { categoryCollection } from "../src/modules/category/category.model.ts";
 import { toSlug } from "../src/modules/category/category.service.ts";
 import { createProductIndexes, productCollection, type FileType, type Product, type ProductStatus } from "../src/modules/catalog/catalog.model.ts";
+import { createOrderIndexes, orderCollection, type Order, type OrderStatus } from "../src/modules/payment/payment.model.ts";
+import { createReviewIndexes, reviewCollection, type Review } from "../src/modules/review/review.model.ts";
 
 /* ---------- Accounts ---------- */
 
@@ -191,6 +194,73 @@ const PRODUCTS: DemoProduct[] = [
 
 /* ---------- Seeding ---------- */
 
+/* ---------- Orders and reviews ---------- */
+
+interface DemoOrder {
+    buyer: string;
+    daysAgo: number;
+    status: OrderStatus;
+    /** Product names; must be approved products created before the order. */
+    items: string[];
+}
+
+interface DemoReview {
+    buyer: string;
+    product: string;
+    rating: number;
+    comment: string;
+    daysAgo: number;
+}
+
+// Sadia has no orders (a buyer who hasn't purchased anything yet).
+// Some paid items have no review, so a demo buyer can still try writing one.
+const ORDERS: DemoOrder[] = [
+    { buyer: "rahim", daysAgo: 45, status: "paid", items: ["Nova Dashboard UI Kit", "Line Icons Mega Pack"] },
+    { buyer: "rahim", daysAgo: 20, status: "paid", items: ["MERN E-commerce Starter"] },
+    { buyer: "rahim", daysAgo: 6, status: "paid", items: ["JavaScript Interview Handbook"] },
+    { buyer: "fatima", daysAgo: 42, status: "paid", items: ["Device Mockups Bundle", "Abstract Gradient Backgrounds"] },
+    { buyer: "fatima", daysAgo: 25, status: "paid", items: ["Remote Work Illustrations"] },
+    { buyer: "fatima", daysAgo: 10, status: "paid", items: ["Hand-drawn Doodle Pack"] },
+    { buyer: "tanvir", daysAgo: 48, status: "paid", items: ["Next.js Blog Engine"] },
+    { buyer: "tanvir", daysAgo: 15, status: "paid", items: ["Express REST API Boilerplate", "Folio Portfolio Template"] },
+    { buyer: "tanvir", daysAgo: 8, status: "failed", items: ["React Admin Dashboard Source"] },
+    { buyer: "arif", daysAgo: 35, status: "paid", items: ["Startup Pitch Deck Template", "Freelancing Success Guide"] },
+    { buyer: "arif", daysAgo: 30, status: "paid", items: ["React Admin Dashboard Source", "Nova Dashboard UI Kit"] },
+    { buyer: "arif", daysAgo: 12, status: "paid", items: ["Launchpad SaaS Landing Page"] },
+    { buyer: "arif", daysAgo: 3, status: "cancelled", items: ["Bloom Mobile App UI Kit"] },
+];
+
+const REVIEWS: DemoReview[] = [
+    { buyer: "rahim", product: "Nova Dashboard UI Kit", rating: 5, daysAgo: 40,
+      comment: "The components are well organised and the auto-layout actually works. I rebuilt our admin panel screens in two days." },
+    { buyer: "rahim", product: "Line Icons Mega Pack", rating: 4, daysAgo: 38,
+      comment: "Consistent stroke width across every icon. A few e-commerce icons are missing, but for the price it's great." },
+    { buyer: "rahim", product: "JavaScript Interview Handbook", rating: 5, daysAgo: 4,
+      comment: "Clear explanations of closures, the event loop and promises. Helped me prepare for two interviews last week." },
+    { buyer: "fatima", product: "Device Mockups Bundle", rating: 5, daysAgo: 38,
+      comment: "Smart objects are easy to replace and the shadows look realistic. My client presentations look far more professional now." },
+    { buyer: "fatima", product: "Abstract Gradient Backgrounds", rating: 4, daysAgo: 37,
+      comment: "Beautiful colours and high resolution. I'd love a few darker variations in the next update." },
+    { buyer: "fatima", product: "Remote Work Illustrations", rating: 4, daysAgo: 20,
+      comment: "Friendly style that fits our onboarding pages. The SVGs are clean and easy to recolour." },
+    { buyer: "tanvir", product: "Next.js Blog Engine", rating: 4, daysAgo: 44,
+      comment: "Solid starting point with MDX and SEO already set up. The setup guide could explain deployment in more detail." },
+    { buyer: "tanvir", product: "Express REST API Boilerplate", rating: 5, daysAgo: 12,
+      comment: "Clean folder structure, validation and error handling done right. Saved me a lot of setup time on a client project." },
+    { buyer: "tanvir", product: "Folio Portfolio Template", rating: 3, daysAgo: 11,
+      comment: "Looks nice, but I had to fix a few spacing issues on small screens. Decent value overall." },
+    { buyer: "arif", product: "Startup Pitch Deck Template", rating: 5, daysAgo: 33,
+      comment: "The slide structure follows what investors expect. I only changed the colours and added our numbers." },
+    { buyer: "arif", product: "Freelancing Success Guide", rating: 4, daysAgo: 31,
+      comment: "Practical advice on pricing and finding first clients. Short, but every chapter is useful." },
+    { buyer: "arif", product: "React Admin Dashboard Source", rating: 4, daysAgo: 27,
+      comment: "Charts, tables and auth pages are all there and the code is readable. Dependencies needed a small update." },
+    { buyer: "arif", product: "Nova Dashboard UI Kit", rating: 5, daysAgo: 26,
+      comment: "Best dashboard kit I've used. Dark mode is properly designed, not just inverted colours." },
+    { buyer: "arif", product: "Launchpad SaaS Landing Page", rating: 5, daysAgo: 9,
+      comment: "Fast, responsive and easy to customise. Our landing page was live the same afternoon." },
+];
+
 const DAY = 24 * 60 * 60 * 1000;
 const image = (seed: string, n: number) => `https://picsum.photos/seed/${seed}-${n}/1200/800`;
 const users = db.collection("user");
@@ -230,6 +300,8 @@ async function ensureUser(user: DemoUser): Promise<string> {
                 bio: user.bio ?? null,
                 phone: user.phone ?? null,
                 sellerApplication,
+                // Products are recreated with new ids on every run, so old cart lines would be dead.
+                cart: [],
             },
         }
     );
@@ -237,7 +309,7 @@ async function ensureUser(user: DemoUser): Promise<string> {
 }
 
 await client.connect();
-await createProductIndexes();
+await Promise.all([createProductIndexes(), createOrderIndexes(), createReviewIndexes()]);
 
 const categories = new Map((await categoryCollection.find({ isActive: true }).toArray()).map((c) => [c.slug, c]));
 if (categories.size === 0) throw new Error("No categories. Run `npm run seed:categories` first.");
@@ -250,6 +322,13 @@ const demoUserIds = [...ids.values()];
 await db.collection("session").deleteMany({ userId: { $in: [...demoUserIds, ...demoUserIds.map((id) => new ObjectId(id))] } });
 
 const sellerIds = USERS.filter((u) => u.role === "seller").map((u) => ids.get(u.key)!);
+const buyerIds = USERS.filter((u) => u.role === "buyer").map((u) => ids.get(u.key)!);
+
+// Remove the old demo products together with every order and review that points at them,
+// plus the demo buyers' own orders and reviews, so nothing is left orphaned.
+const oldProductIds = (await productCollection.find({ sellerId: { $in: sellerIds } }, { projection: { _id: 1 } }).toArray()).map((p) => p._id);
+await orderCollection.deleteMany({ $or: [{ buyerId: { $in: buyerIds } }, { "items.productId": { $in: oldProductIds } }] });
+await reviewCollection.deleteMany({ $or: [{ buyerId: { $in: buyerIds } }, { productId: { $in: oldProductIds } }] });
 const removed = await productCollection.deleteMany({ sellerId: { $in: sellerIds } });
 
 const now = Date.now();
@@ -287,9 +366,98 @@ const products: Product[] = PRODUCTS.map((p) => {
 });
 await productCollection.insertMany(products);
 
+/* ---------- Orders ---------- */
+
+const productByName = new Map(products.map((p) => [p.name, p]));
+const finalPriceOf = (p: Product) => p.discountPrice ?? p.price;
+
+function boughtProduct(name: string, orderDate: Date): Product {
+    const product = productByName.get(name);
+    if (!product) throw new Error(`Unknown product in demo order: ${name}`);
+    if (product.status !== "approved") throw new Error(`Demo order uses a product that isn't approved: ${name}`);
+    if (product.createdAt > orderDate) throw new Error(`Demo order for ${name} is dated before the product existed`);
+    return product;
+}
+
+const orders: Order[] = ORDERS.map((o, index) => {
+    const createdAt = new Date(now - o.daysAgo * DAY);
+    const items = o.items.map((name) => boughtProduct(name, createdAt));
+    const paid = o.status === "paid";
+    const tranId = `SEED-${randomBytes(6).toString("hex").toUpperCase()}`;
+    return {
+        _id: new ObjectId(),
+        buyerId: ids.get(o.buyer)!,
+        items: items.map((p) => ({ productId: p._id, sellerId: p.sellerId, titleSnapshot: p.name, priceSnapshot: finalPriceOf(p) })),
+        total: { amount: items.reduce((sum, p) => sum + finalPriceOf(p).amount, 0), currency: "BDT" },
+        status: o.status,
+        idempotencyKey: `seed-${index + 1}`,
+        payment: {
+            provider: "sslcommerz",
+            tranId,
+            gatewayUrl: null,
+            valId: paid ? `SEEDVAL${index + 1}` : null,
+            verifiedAt: paid ? new Date(createdAt.getTime() + 60_000) : null,
+        },
+        paidAt: paid ? new Date(createdAt.getTime() + 60_000) : null,
+        createdAt,
+        updatedAt: createdAt,
+    };
+});
+await orderCollection.insertMany(orders);
+
+/* ---------- Reviews (only for products the buyer paid for) ---------- */
+
+const reviews: Review[] = REVIEWS.map((r) => {
+    const product = productByName.get(r.product);
+    if (!product) throw new Error(`Unknown product in demo review: ${r.product}`);
+    const buyer = USERS.find((u) => u.key === r.buyer)!;
+    const buyerId = ids.get(r.buyer)!;
+    const order = orders.find((o) => o.buyerId === buyerId && o.status === "paid" && o.items.some((i) => i.productId.equals(product._id)));
+    if (!order) throw new Error(`${buyer.name} reviews ${r.product} without a paid order`);
+    const createdAt = new Date(now - r.daysAgo * DAY);
+    if (createdAt < order.createdAt) throw new Error(`Review of ${r.product} by ${buyer.name} is dated before the purchase`);
+    return {
+        _id: new ObjectId(),
+        productId: product._id,
+        buyerId,
+        buyerName: buyer.name,
+        buyerImage: buyer.image,
+        rating: r.rating,
+        comment: r.comment,
+        createdAt,
+        updatedAt: createdAt,
+    };
+});
+await reviewCollection.insertMany(reviews);
+
+/* ---------- Sales counts and ratings, calculated from the data above ---------- */
+
+const sales = await orderCollection
+    .aggregate<{ _id: ObjectId; count: number }>([
+        { $match: { status: "paid", "items.productId": { $in: products.map((p) => p._id) } } },
+        { $unwind: "$items" },
+        { $group: { _id: "$items.productId", count: { $sum: 1 } } },
+    ])
+    .toArray();
+const ratings = await reviewCollection
+    .aggregate<{ _id: ObjectId; average: number; count: number }>([
+        { $match: { productId: { $in: products.map((p) => p._id) } } },
+        { $group: { _id: "$productId", average: { $avg: "$rating" }, count: { $sum: 1 } } },
+    ])
+    .toArray();
+await productCollection.bulkWrite([
+    ...sales.map((s) => ({ updateOne: { filter: { _id: s._id }, update: { $set: { totalSales: s.count } } } })),
+    ...ratings.map((r) => ({
+        updateOne: { filter: { _id: r._id }, update: { $set: { rating: { average: Math.round(r.average * 10) / 10, count: r.count } } } },
+    })),
+]);
+
 const byStatus = products.reduce<Record<string, number>>((acc, p) => ({ ...acc, [p.status]: (acc[p.status] ?? 0) + 1 }), {});
 console.log(`Users: ${USERS.length} demo accounts ready.`);
 console.log(`Products: ${products.length} created (${removed.deletedCount} old demo products replaced).`, byStatus);
+const byOrderStatus = orders.reduce<Record<string, number>>((acc, o) => ({ ...acc, [o.status]: (acc[o.status] ?? 0) + 1 }), {});
+console.log(`Orders: ${orders.length} created.`, byOrderStatus);
+console.log(`Reviews: ${reviews.length} created on ${ratings.length} products.`);
 console.log("\nDemo logins:");
 for (const role of ["admin", "seller", "buyer"] as const) {
     const first = USERS.find((u) => u.role === role)!;
