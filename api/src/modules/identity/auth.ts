@@ -6,6 +6,8 @@ import { bearer } from "better-auth/plugins";
 import { ObjectId } from "mongodb";
 import { client, db } from "../../config/db.ts";
 import { env } from "../../config/env.ts";
+import { productCollection } from "../catalog/catalog.model.ts";
+import { reviewCollection } from "../review/review.model.ts";
 
 /**
  * Better Auth instance (brief: Authentication System, RBAC).
@@ -116,6 +118,20 @@ export const auth = betterAuth({
             create: {
                 // Every new account (email or Google) starts as an active buyer.
                 before: async (user) => ({ data: { ...user, role: "buyer", status: "active" } }),
+            },
+            update: {
+                // Reviews and products keep a copy of the name and photo for fast
+                // listings; refresh those copies when the profile changes.
+                after: async (user) => {
+                    const id = String(user.id);
+                    await Promise.all([
+                        reviewCollection.updateMany(
+                            { buyerId: id },
+                            { $set: { buyerName: user.name, buyerImage: user.image ?? null } }
+                        ),
+                        productCollection.updateMany({ sellerId: id }, { $set: { sellerName: user.name } }),
+                    ]);
+                },
             },
         },
         session: {
