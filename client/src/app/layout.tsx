@@ -3,6 +3,7 @@ import { Fraunces, Inter } from "next/font/google";
 import { Providers } from "@/components/providers";
 import { Navbar } from "@/components/layout/navbar";
 import { Footer } from "@/components/layout/footer";
+import { SiteChrome } from "@/components/layout/site-chrome";
 import "./globals.css";
 
 const inter = Inter({ variable: "--font-inter", subsets: ["latin"] });
@@ -22,11 +23,9 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
     <html lang="en" suppressHydrationWarning className={`${inter.variable} ${fraunces.variable} h-full antialiased`}>
       <body className="flex min-h-full flex-col">
         <Providers>
-          <Navbar />
-          <main id="main" className="flex-1">
+          <SiteChrome navbar={<Navbar />} footer={<Footer />}>
             {children}
-          </main>
-          <Footer />
+          </SiteChrome>
         </Providers>
       </body>
     </html>
