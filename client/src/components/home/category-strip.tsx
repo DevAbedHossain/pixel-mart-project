@@ -1,17 +1,7 @@
 import Link from "next/link";
-import { BookOpen, Code2, Component, Image as ImageIcon, LayoutTemplate, Layers, PenTool, Presentation } from "lucide-react";
 import type { Category } from "@/lib/api";
+import { categoryIcon } from "@/lib/category-icons";
 import { Reveal } from "@/components/shared/reveal";
-
-const ICONS: Record<string, typeof Layers> = {
-  "website-templates": LayoutTemplate,
-  "ui-kits": Component,
-  "source-code": Code2,
-  graphics: ImageIcon,
-  illustrations: PenTool,
-  "e-books": BookOpen,
-  "presentation-templates": Presentation,
-};
 
 /** Browse by asset type: links to Explore filtered by category. */
 export function CategoryStrip({ categories }: { categories: Category[] }) {
@@ -25,7 +15,7 @@ export function CategoryStrip({ categories }: { categories: Category[] }) {
         </h2>
         <ul className="grid grid-cols-2 gap-3 sm:grid-cols-4 lg:grid-cols-7">
           {categories.map((category) => {
-            const Icon = ICONS[category.slug] ?? Layers;
+            const Icon = categoryIcon(category.slug);
             return (
               <li key={category.id}>
                 <Link

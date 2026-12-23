@@ -1,8 +1,12 @@
 "use client";
 
-import { motion, useReducedMotion } from "motion/react";
+import { motion } from "motion/react";
 
-/** Fades and slides content up when it enters the viewport (once). No movement with reduced motion. */
+/**
+ * Fades and slides content up when it enters the viewport (once).
+ * The starting state is the same on server and client (no hydration mismatch);
+ * <MotionConfig reducedMotion="user"> in Providers drops the slide for reduced-motion users.
+ */
 export function Reveal({
   children,
   delay = 0,
@@ -12,12 +16,10 @@ export function Reveal({
   delay?: number;
   className?: string;
 }) {
-  const reduce = useReducedMotion();
-
   return (
     <motion.div
       className={className}
-      initial={reduce ? { opacity: 1 } : { opacity: 0, y: 16 }}
+      initial={{ opacity: 0, y: 16 }}
       whileInView={{ opacity: 1, y: 0 }}
       viewport={{ once: true, margin: "-60px" }}
       transition={{ duration: 0.45, ease: "easeOut", delay }}

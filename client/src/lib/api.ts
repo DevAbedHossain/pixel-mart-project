@@ -74,6 +74,18 @@ export const getHomeSections = () => getData<HomeSections>("/products/home");
 
 export const getCategories = () => getData<Category[]>("/categories");
 
+/** Number of approved products on sale (from the list endpoint's meta). */
+export async function getProductTotal(): Promise<number | null> {
+  try {
+    const res = await fetch(`${API_URL}/api/v1/products?limit=1`, { next: { revalidate: 60 } });
+    if (!res.ok) return null;
+    const body = (await res.json()) as { success: boolean; meta?: { total: number } };
+    return body.success && typeof body.meta?.total === "number" ? body.meta.total : null;
+  } catch {
+    return null;
+  }
+}
+
 /**
  * Home page reviews. The reviews API is not built yet (backend commit "reviews"),
  * so this returns an empty list until GET /api/v1/reviews/latest exists.
