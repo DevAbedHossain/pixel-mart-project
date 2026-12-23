@@ -113,3 +113,18 @@ export interface ReviewWriteResult {
     review: ReviewView | null;
     productRating: { average: number; count: number };
 }
+
+/** A review of one of the seller's products (GET /reviews/seller). Read-only for the seller. */
+export interface SellerReviewView extends ReviewView {
+    product: { id: string; name: string; slug: string | null; thumbnail: string | null };
+}
+
+/** GET /reviews/seller?page=&productId=&rating= */
+export interface SellerReviewsPage {
+    items: SellerReviewView[];
+    meta: Paged<unknown>["meta"];
+    /** Across all the seller's products, ignoring the filters. */
+    summary: { count: number; average: number; distribution: Record<"1" | "2" | "3" | "4" | "5", number> };
+    /** The seller's products that have reviews, for the product filter. */
+    products: { id: string; name: string; count: number }[];
+}

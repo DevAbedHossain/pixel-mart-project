@@ -11,6 +11,7 @@ import {
     type Review,
     type ReviewView,
     type ReviewWriteResult,
+    type SellerReviewsPage,
     type ServiceResult,
     type ValidationIssue,
 } from "./review.model.ts";
@@ -20,6 +21,7 @@ import {
 const COMMENT_MIN = 10;
 const COMMENT_MAX = 1000;
 const PAGE_SIZE = 5;
+const SELLER_PAGE_SIZE = 10;
 const LATEST_DEFAULT = 4;
 const LATEST_MAX = 12;
 const REVIEW_FIELDS = ["rating", "comment"];
@@ -331,7 +333,87 @@ async function deleteReview(idRaw: string, buyer: AuthUser): Promise<ServiceResu
     return { ok: true, data: { review: null, productRating } };
 }
 
+/* ---------- Seller ---------- */
+
+/**
+ * GET /api/v1/reviews/seller?page=&productId=&rating= — reviews of the seller's own
+ * products (any status, deleted ones excluded). Sellers can read, never edit or delete.
+ */
+async function sellerReviews(query: Record<string, unknown>, seller: AuthUser): Promise<ServiceResult<SellerReviewsPage>> {
+    const issues: ValidationIssue[] = [];
+    const page = query.page === undefined || query.page === "" ? 1 : Number(query.page);
+    if (!Number.isInteger(page) || page < 1 || page > 10_000) {
+        issues.push({ field: "page", code: "INVALID_FIELD", message: "page must be a whole number of 1 or more." });
+    }
+    const rating = query.rating === undefined || query.rating === "" ? undefined : Number(query.rating);
+    if (rating !== undefined && (!Number.isInteger(rating) || rating < 1 || rating > 5)) {
+        issues.push({ field: "rating", code: "INVALID_FIELD", message: "rating must be a whole number from 1 to 5." });
+    }
+    const productId = query.productId === undefined || query.productId === "" ? undefined : parseId(String(query.productId));
+    if (productId === null) issues.push({ field: "productId", code: "INVALID_FIELD", message: "productId must be a product id." });
+    if (issues.length > 0) return fail(400, "VALIDATION_ERROR", "Some query values are invalid.", issues);
+
+    const products = await productCollection
+        .find({ sellerId: seller.userId, deletedAt: null }, { projection: { name: 1, slug: 1, thumbnail: 1, status: 1 } })
+        .toArray();
+    const productById = new Map(products.map((product) => [String(product._id), product]));
+    const ownIds = products.map((product) => product._id);
+
+    // A product id that isn't the seller's matches nothing, instead of leaking another seller's reviews.
+    const scope = productId ? (productById.has(String(productId)) ? [productId] : []) : ownIds;
+    const filter = { productId: { $in: scope }, ...(rating ? { rating } : {}) };
+
+    const [rows, total, byRating, byProduct] = await Promise.all([
+        reviewCollection
+            .find(filter)
+            .sort({ createdAt: -1, _id: -1 })
+            .skip((page - 1) * SELLER_PAGE_SIZE)
+            .limit(SELLER_PAGE_SIZE)
+            .toArray(),
+        reviewCollection.countDocuments(filter),
+        reviewCollection
+            .aggregate<{ _id: number; count: number }>([{ $match: { productId: { $in: ownIds } } }, { $group: { _id: "$rating", count: { $sum: 1 } } }])
+            .toArray(),
+        reviewCollection
+            .aggregate<{ _id: ObjectId; count: number }>([{ $match: { productId: { $in: ownIds } } }, { $group: { _id: "$productId", count: { $sum: 1 } } }])
+            .toArray(),
+    ]);
+
+    const distribution = { "1": 0, "2": 0, "3": 0, "4": 0, "5": 0 };
+    let count = 0;
+    let sum = 0;
+    for (const row of byRating) {
+        distribution[String(row._id) as keyof typeof distribution] = row.count;
+        count += row.count;
+        sum += row._id * row.count;
+    }
+
+    return {
+        ok: true,
+        data: {
+            items: rows.map((review) => {
+                const product = productById.get(String(review.productId));
+                return {
+                    ...toView(review),
+                    product: {
+                        id: String(review.productId),
+                        name: product?.name ?? "Product",
+                        slug: product?.status === "approved" ? product.slug : null,
+                        thumbnail: product?.thumbnail ?? null,
+                    },
+                };
+            }),
+            meta: { total, page, pageSize: SELLER_PAGE_SIZE, totalPages: Math.ceil(total / SELLER_PAGE_SIZE) },
+            summary: { count, average: count ? Math.round((sum / count) * 10) / 10 : 0, distribution },
+            products: byProduct
+                .map((row) => ({ id: String(row._id), name: productById.get(String(row._id))?.name ?? "Product", count: row.count }))
+                .sort((a, b) => a.name.localeCompare(b.name)),
+        },
+    };
+}
+
 export default {
+    sellerReviews,
     listProductReviews,
     latestReviews,
     myReviewStatus,

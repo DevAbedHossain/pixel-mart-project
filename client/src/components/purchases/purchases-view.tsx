@@ -377,7 +377,7 @@ function LibraryCard({ item, onDownloaded }: { item: LibraryItem; onDownloaded: 
 
 /* ---------- Shared pieces ---------- */
 
-function Pager({ meta, hrefFor }: { meta: PageMeta; hrefFor: (page: number) => string }) {
+export function Pager({ meta, hrefFor }: { meta: PageMeta; hrefFor: (page: number) => string }) {
   if (meta.totalPages <= 1) return null;
   const { page, totalPages } = meta;
   return (
@@ -413,7 +413,7 @@ function Pager({ meta, hrefFor }: { meta: PageMeta; hrefFor: (page: number) => s
   );
 }
 
-function EmptyCard({ icon: Icon, title, text, children }: { icon: React.ElementType; title: string; text?: string; children?: React.ReactNode }) {
+export function EmptyCard({ icon: Icon, title, text, children }: { icon: React.ElementType; title: string; text?: string; children?: React.ReactNode }) {
   return (
     <div className="flex flex-col items-center rounded-2xl border border-dashed bg-card px-6 py-14 text-center">
       <span className="grid size-12 place-items-center rounded-xl bg-accent text-primary">

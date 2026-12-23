@@ -1,6 +1,6 @@
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
-import { CalendarDays, Package, ShoppingBag, Star } from "lucide-react";
+import { BadgeCheck, CalendarDays, Package, ShoppingBag, Star } from "lucide-react";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import { ProductCard } from "@/components/shared/product-card";
 import { getSellerProducts, getSellerProfile } from "@/lib/api";
@@ -35,7 +35,12 @@ export default async function SellerPage({ params }: PageProps<"/sellers/[id]">)
           <AvatarFallback className="text-2xl">{initials(seller.name)}</AvatarFallback>
         </Avatar>
         <div className="min-w-0 flex-1">
-          <p className="text-xs font-semibold tracking-[0.08em] text-warm uppercase">Creator</p>
+          <p className="flex items-center gap-2 text-xs font-semibold tracking-[0.08em] text-warm uppercase">
+            Creator
+            <span className="inline-flex items-center gap-1 rounded-full bg-primary/10 px-2 py-0.5 text-[11px] font-medium tracking-normal text-primary normal-case">
+              <BadgeCheck className="size-3.5" aria-hidden /> Verified seller
+            </span>
+          </p>
           <h1 className="mt-1 text-3xl leading-tight font-semibold sm:text-4xl">{seller.name}</h1>
           {seller.bio && <p className="mt-2 max-w-2xl text-muted-foreground">{seller.bio}</p>}
           <p className="mt-3 flex items-center gap-1.5 text-sm text-muted-foreground">

@@ -52,6 +52,14 @@ async function myReviews(req: Request, res: Response): Promise<void> {
     sendResult(res, await reviewService.myReviews(authUserOf(res)));
 }
 
+/** GET /api/v1/reviews/seller?page=&productId=&rating= — reviews of the seller's products. */
+async function sellerReviews(req: Request, res: Response): Promise<void> {
+    const result = await reviewService.sellerReviews(req.query as Record<string, unknown>, authUserOf(res));
+    if (!result.ok) return sendResult(res, result);
+    const { meta, ...data } = result.data;
+    res.send({ success: true, data, meta });
+}
+
 /** POST /api/v1/reviews/product/:productId — Body: { rating, comment } */
 async function createReview(req: Request, res: Response): Promise<void> {
     sendResult(res, await reviewService.createReview(String(req.params.productId), req.body, authUserOf(res)), 201);
@@ -72,6 +80,7 @@ export default {
     listProductReviews,
     myReviewStatus,
     myReviews,
+    sellerReviews,
     createReview,
     updateReview,
     deleteReview,
