@@ -116,7 +116,7 @@ export interface PurchaseSummary {
         totalReviews: number;
     };
     recentPurchases: PurchaseRow[];
-    recentDownloads: { productId: string; slug: string; name: string; thumbnail: string; lastDownloadedAt: Date }[];
+    recentDownloads: { productId: string; orderId: string; slug: string; name: string; thumbnail: string; downloadCount: number; lastDownloadedAt: Date; retired: boolean }[];
 }
 
 /** POST /purchases/library/:productId/download */

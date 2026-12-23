@@ -254,6 +254,24 @@ export interface LibraryItem {
 export const getPurchases = (page: number, status?: OrderStatus) =>
   apiFetch<{ items: PurchaseRow[] }>(`/purchases?page=${page}${status ? `&status=${status}` : ""}`);
 
+/** Buyer overview: stats, recent purchases and recent downloads, all from the buyer's own orders. */
+export interface BuyerSummary {
+  stats: { totalPurchases: number; totalSpent: Money; downloadableProducts: number; totalReviews: number };
+  recentPurchases: PurchaseRow[];
+  recentDownloads: {
+    productId: string;
+    orderId: string;
+    slug: string;
+    name: string;
+    thumbnail: string;
+    downloadCount: number;
+    lastDownloadedAt: string;
+    retired: boolean;
+  }[];
+}
+
+export const getBuyerSummary = () => apiFetch<BuyerSummary>("/purchases/summary");
+
 export const getPurchase = (orderId: string) => apiFetch<{ order: PurchaseDetails }>(`/purchases/${orderId}`);
 
 export const getLibrary = (page: number) => apiFetch<{ items: LibraryItem[] }>(`/purchases/library?page=${page}`);

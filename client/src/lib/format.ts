@@ -53,3 +53,22 @@ export function formatDateTime(iso: string): string {
 
 /** Whole-number percentage saved by a discount. */
 export const percentOff = (price: Money, discount: Money) => Math.round((1 - discount.amount / price.amount) * 100);
+
+const RELATIVE = new Intl.RelativeTimeFormat("en", { numeric: "auto" });
+const STEPS: [Intl.RelativeTimeFormatUnit, number][] = [
+  ["year", 365 * 86_400_000],
+  ["month", 30 * 86_400_000],
+  ["week", 7 * 86_400_000],
+  ["day", 86_400_000],
+  ["hour", 3_600_000],
+  ["minute", 60_000],
+];
+
+/** ISO date → "2 days ago", "yesterday", "just now". */
+export function timeAgo(iso: string, now = Date.now()): string {
+  const diff = new Date(iso).getTime() - now;
+  for (const [unit, ms] of STEPS) {
+    if (Math.abs(diff) >= ms) return RELATIVE.format(Math.round(diff / ms), unit);
+  }
+  return "just now";
+}

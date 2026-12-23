@@ -207,6 +207,8 @@ interface DemoOrder {
     status: OrderStatus;
     /** Product names; must be approved products created before the order. */
     items: string[];
+    /** Download history per product name: how often, and when last (days ago). Paid orders only. */
+    downloads?: Record<string, { count: number; daysAgo: number }>;
 }
 
 interface DemoReview {
@@ -220,17 +222,21 @@ interface DemoReview {
 // Sadia has no orders (a buyer who hasn't purchased anything yet).
 // Some paid items have no review, so a demo buyer can still try writing one.
 const ORDERS: DemoOrder[] = [
-    { buyer: "rahim", daysAgo: 45, status: "paid", items: ["Nova Dashboard UI Kit", "Line Icons Mega Pack"] },
-    { buyer: "rahim", daysAgo: 20, status: "paid", items: ["MERN E-commerce Starter"] },
+    { buyer: "rahim", daysAgo: 45, status: "paid", items: ["Nova Dashboard UI Kit", "Line Icons Mega Pack"],
+      downloads: { "Nova Dashboard UI Kit": { count: 3, daysAgo: 4 }, "Line Icons Mega Pack": { count: 1, daysAgo: 44 } } },
+    { buyer: "rahim", daysAgo: 20, status: "paid", items: ["MERN E-commerce Starter"], downloads: { "MERN E-commerce Starter": { count: 2, daysAgo: 1 } } },
     { buyer: "rahim", daysAgo: 6, status: "paid", items: ["JavaScript Interview Handbook"] },
-    { buyer: "fatima", daysAgo: 42, status: "paid", items: ["Device Mockups Bundle", "Abstract Gradient Backgrounds"] },
+    { buyer: "fatima", daysAgo: 42, status: "paid", items: ["Device Mockups Bundle", "Abstract Gradient Backgrounds"],
+      downloads: { "Device Mockups Bundle": { count: 2, daysAgo: 9 } } },
     { buyer: "fatima", daysAgo: 25, status: "paid", items: ["Remote Work Illustrations"] },
-    { buyer: "fatima", daysAgo: 10, status: "paid", items: ["Hand-drawn Doodle Pack"] },
+    { buyer: "fatima", daysAgo: 10, status: "paid", items: ["Hand-drawn Doodle Pack"], downloads: { "Hand-drawn Doodle Pack": { count: 1, daysAgo: 10 } } },
     { buyer: "tanvir", daysAgo: 48, status: "paid", items: ["Next.js Blog Engine"] },
-    { buyer: "tanvir", daysAgo: 15, status: "paid", items: ["Express REST API Boilerplate", "Folio Portfolio Template"] },
+    { buyer: "tanvir", daysAgo: 15, status: "paid", items: ["Express REST API Boilerplate", "Folio Portfolio Template"],
+      downloads: { "Express REST API Boilerplate": { count: 4, daysAgo: 2 } } },
     { buyer: "tanvir", daysAgo: 8, status: "failed", items: ["React Admin Dashboard Source"] },
     { buyer: "arif", daysAgo: 35, status: "paid", items: ["Startup Pitch Deck Template", "Freelancing Success Guide"] },
-    { buyer: "arif", daysAgo: 30, status: "paid", items: ["React Admin Dashboard Source", "Nova Dashboard UI Kit"] },
+    { buyer: "arif", daysAgo: 30, status: "paid", items: ["React Admin Dashboard Source", "Nova Dashboard UI Kit"],
+      downloads: { "React Admin Dashboard Source": { count: 1, daysAgo: 29 } } },
     { buyer: "arif", daysAgo: 12, status: "paid", items: ["Launchpad SaaS Landing Page"] },
     { buyer: "arif", daysAgo: 3, status: "cancelled", items: ["Bloom Mobile App UI Kit"] },
 ];
@@ -389,6 +395,15 @@ function boughtProduct(name: string, orderDate: Date): Product {
     return product;
 }
 
+function downloadsOf(o: DemoOrder, name: string, orderDate: Date): { downloadCount?: number; lastDownloadedAt?: Date } {
+    const record = o.downloads?.[name];
+    if (!record) return {};
+    if (o.status !== "paid") throw new Error(`Demo downloads on an unpaid order: ${name}`);
+    const last = new Date(now - record.daysAgo * DAY);
+    if (last < orderDate) throw new Error(`Demo download for ${name} is dated before its purchase`);
+    return { downloadCount: record.count, lastDownloadedAt: last };
+}
+
 const orders: Order[] = ORDERS.map((o, index) => {
     const createdAt = new Date(now - o.daysAgo * DAY);
     const items = o.items.map((name) => boughtProduct(name, createdAt));
@@ -407,6 +422,7 @@ const orders: Order[] = ORDERS.map((o, index) => {
                 priceSnapshot: price,
                 commission: { amount: commission, currency: price.currency },
                 sellerEarning: { amount: price.amount - commission, currency: price.currency },
+                ...downloadsOf(o, p.name, createdAt),
             };
         }),
         subtotal: { amount: items.reduce((sum, p) => sum + p.price.amount, 0), currency: "USD" },

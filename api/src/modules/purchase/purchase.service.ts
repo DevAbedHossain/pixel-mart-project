@@ -261,7 +261,16 @@ async function getSummary(buyer: AuthUser): Promise<ServiceResult<PurchaseSummar
         .filter((item): item is LibraryItem & { lastDownloadedAt: Date } => item.lastDownloadedAt !== null)
         .sort((a, b) => b.lastDownloadedAt.getTime() - a.lastDownloadedAt.getTime())
         .slice(0, RECENT_COUNT)
-        .map(({ productId, slug, name, thumbnail, lastDownloadedAt }) => ({ productId, slug, name, thumbnail, lastDownloadedAt }));
+        .map(({ productId, orderId, slug, name, thumbnail, downloadCount, lastDownloadedAt, retired }) => ({
+            productId,
+            orderId,
+            slug,
+            name,
+            thumbnail,
+            downloadCount,
+            lastDownloadedAt,
+            retired,
+        }));
 
     return {
         ok: true,
