@@ -1,0 +1,71 @@
+/**
+ * Browser-side API calls for signed-in features. Sends the Better Auth cookie
+ * and turns the backend's error envelope into a plain result.
+ */
+import { API_URL } from "@/lib/api";
+
+export interface FieldIssue {
+  field: string;
+  code: string;
+  message: string;
+}
+
+export type ApiResult<T> =
+  | { ok: true; data: T }
+  | { ok: false; status: number; code: string; message: string; details: FieldIssue[] };
+
+export async function apiFetch<T>(path: string, init: RequestInit = {}): Promise<ApiResult<T>> {
+  try {
+    const res = await fetch(`${API_URL}/api/v1${path}`, {
+      ...init,
+      credentials: "include",
+      headers: { ...(init.body ? { "Content-Type": "application/json" } : {}), ...init.headers },
+    });
+    const body = await res.json().catch(() => null);
+    if (res.ok && body?.success) return { ok: true, data: body.data as T };
+    return {
+      ok: false,
+      status: res.status,
+      code: body?.error?.code ?? "UNKNOWN",
+      message: body?.error?.message ?? "Something went wrong. Please try again.",
+      details: body?.error?.details ?? [],
+    };
+  } catch {
+    return { ok: false, status: 0, code: "NETWORK", message: "Can't reach the server. Check your connection.", details: [] };
+  }
+}
+
+/* ---------- Seller applications ---------- */
+
+export type ApplicationStatus = "pending" | "approved" | "rejected";
+
+export interface SellerApplication {
+  storeName: string;
+  storeDescription: string;
+  phone: string;
+  portfolioUrl: string | null;
+  categories: string[];
+  status: ApplicationStatus;
+  rejectionReason: string | null;
+  submittedAt: string;
+  reviewedAt: string | null;
+}
+
+export interface MyApplication {
+  role: "buyer" | "seller" | "admin";
+  canApply: boolean;
+  application: SellerApplication | null;
+}
+
+export interface ApplicationInput {
+  storeName: string;
+  storeDescription: string;
+  phone: string;
+  portfolioUrl: string | null;
+  categories: string[];
+}
+
+export const getMyApplication = () => apiFetch<MyApplication>("/seller-applications/me");
+
+export const submitApplication = (input: ApplicationInput) =>
+  apiFetch<MyApplication>("/seller-applications", { method: "POST", body: JSON.stringify(input) });
