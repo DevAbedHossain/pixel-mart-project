@@ -49,11 +49,22 @@ export interface Category {
   description: string;
 }
 
-export interface Review {
+export interface ProductReview {
   id: string;
   rating: number;
   comment: string;
   reviewer: { name: string; image: string | null };
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface ReviewPage {
+  items: ProductReview[];
+  meta: { total: number; page: number; totalPages: number; pageSize: number };
+}
+
+/** A review with its product, for the home page. */
+export interface Review extends ProductReview {
   product: { name: string; slug: string };
 }
 
@@ -82,9 +93,9 @@ export interface SellerProfile {
 /** A lookup that can tell "doesn't exist" (show 404) apart from "API down" (show an error). */
 export type Lookup<T> = { status: "ok"; data: T } | { status: "not_found" } | { status: "error" };
 
-async function lookup<T>(path: string): Promise<Lookup<T>> {
+async function lookup<T>(path: string, fresh = false): Promise<Lookup<T>> {
   try {
-    const res = await fetch(`${API_URL}/api/v1${path}`, { next: { revalidate: 60 } });
+    const res = await fetch(`${API_URL}/api/v1${path}`, fresh ? { cache: "no-store" } : { next: { revalidate: 60 } });
     if (res.status === 404 || res.status === 400) return { status: "not_found" };
     const body = (await res.json()) as { success: boolean; data: T };
     return res.ok && body.success ? { status: "ok", data: body.data } : { status: "error" };
@@ -93,7 +104,8 @@ async function lookup<T>(path: string): Promise<Lookup<T>> {
   }
 }
 
-export const getProduct = (slug: string) => lookup<ProductDetails>(`/products/${encodeURIComponent(slug)}`);
+/** Always fresh: price, rating and reviews change while people are on the page. */
+export const getProduct = (slug: string) => lookup<ProductDetails>(`/products/${encodeURIComponent(slug)}`, true);
 
 export const getSellerProfile = (id: string) => lookup<SellerProfile>(`/products/sellers/${encodeURIComponent(id)}`);
 
@@ -126,10 +138,7 @@ export async function getProductTotal(): Promise<number | null> {
   }
 }
 
-/**
- * Home page reviews. The reviews API is not built yet (backend commit "reviews"),
- * so this returns an empty list until GET /api/v1/reviews/latest exists.
- */
+/** Home page: the newest reviews of public products. */
 export async function getLatestReviews(): Promise<Review[]> {
   return (await getData<Review[]>("/reviews/latest")) ?? [];
 }
@@ -137,3 +146,14 @@ export async function getLatestReviews(): Promise<Review[]> {
 /** A seller's approved products, newest first (first 48). */
 export const getSellerProducts = async (sellerId: string) =>
   (await getData<{ items: ProductCard[] }>(`/products?seller=${encodeURIComponent(sellerId)}&limit=48`))?.items ?? null;
+
+/** One page of a product's reviews, newest first. Used on the server and in the browser. */
+export async function getProductReviews(productId: string, page = 1): Promise<ReviewPage | null> {
+  try {
+    const res = await fetch(`${API_URL}/api/v1/reviews/product/${productId}?page=${page}`, { cache: "no-store" });
+    const body = await res.json();
+    return res.ok && body.success ? { items: body.data.items, meta: body.meta } : null;
+  } catch {
+    return null;
+  }
+}

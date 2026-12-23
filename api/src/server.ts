@@ -2,6 +2,7 @@ import app from './app.ts';
 import { connectToMongoDB, disconnectFromMongoDB } from './config/db.ts';
 import { env } from './config/env.ts';
 import { createOrderIndexes } from './modules/payment/payment.model.ts';
+import { createReviewIndexes } from './modules/review/review.model.ts';
 import { createCategoryIndexes } from './modules/category/category.model.ts';
 import { createProductIndexes } from './modules/catalog/catalog.model.ts';
 import { createSellerApplicationIndexes } from './modules/seller/seller.model.ts';
@@ -16,6 +17,7 @@ try {
         createCategoryIndexes(),
         createProductIndexes(),
         createOrderIndexes(),
+        createReviewIndexes(),
         createSellerApplicationIndexes(),
     ]);
     app.listen(env.port, () => console.log(`PixelMart API listening on port ${env.port}`));

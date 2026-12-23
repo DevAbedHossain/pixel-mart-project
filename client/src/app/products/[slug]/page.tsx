@@ -1,14 +1,15 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
-import { CalendarClock, ChevronRight, Download, FileArchive, HardDrive, MessageSquareText, ShieldCheck, Star } from "lucide-react";
+import { CalendarClock, ChevronRight, Download, FileArchive, HardDrive, ShieldCheck } from "lucide-react";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import { Button } from "@/components/ui/button";
 import { ProductCard } from "@/components/shared/product-card";
 import { Rating } from "@/components/shared/rating";
 import { ProductGallery } from "@/components/product/product-gallery";
+import { ProductReviews } from "@/components/product/product-reviews";
 import { PurchaseActions } from "@/components/product/purchase-actions";
-import { getProduct } from "@/lib/api";
+import { getProduct, getProductReviews } from "@/lib/api";
 import { formatBytes, formatDate, formatPrice, initials, percentOff } from "@/lib/format";
 
 export async function generateMetadata({ params }: PageProps<"/products/[slug]">): Promise<Metadata> {
@@ -33,6 +34,7 @@ export default async function ProductPage({ params }: PageProps<"/products/[slug
   }
 
   const product = result.data;
+  const reviewPage = await getProductReviews(product.id);
   const discounted = product.discountPrice !== null;
   const edited = product.updatedAt !== product.createdAt;
 
@@ -182,39 +184,12 @@ export default async function ProductPage({ params }: PageProps<"/products/[slug
           </div>
         </section>
 
-        <section id="reviews" aria-labelledby="reviews-heading" className="scroll-mt-24">
-          <h2 id="reviews-heading" className="text-2xl font-semibold sm:text-3xl">
-            Reviews
-          </h2>
-          <div className="mt-4 flex items-center gap-4 rounded-2xl border bg-card p-5">
-            <div className="text-center">
-              <p className="font-heading text-4xl font-semibold">{product.rating.count > 0 ? product.rating.average.toFixed(1) : "–"}</p>
-              <div className="mt-1 flex gap-0.5" aria-hidden>
-                {Array.from({ length: 5 }, (_, i) => (
-                  <Star
-                    key={i}
-                    className={`size-3.5 ${i < Math.round(product.rating.average) ? "fill-warm text-warm" : "text-muted-foreground/40"}`}
-                  />
-                ))}
-              </div>
-            </div>
-            <p className="text-sm text-muted-foreground">
-              {product.rating.count > 0
-                ? `Based on ${product.rating.count} review${product.rating.count === 1 ? "" : "s"} from verified buyers.`
-                : "No reviews yet. Only buyers who purchased this product can review it."}
-            </p>
-          </div>
-          {/* Review list: shown here once the reviews API (backend "reviews" commit) is built. */}
-          {product.rating.count === 0 && (
-            <div className="mt-4 flex flex-col items-center rounded-2xl border border-dashed px-6 py-10 text-center">
-              <MessageSquareText className="size-6 text-muted-foreground" aria-hidden />
-              <p className="mt-3 font-medium">Be the first to review</p>
-              <p className="mt-1 max-w-xs text-sm text-muted-foreground">
-                Bought this product? You can leave a review from My Reviews in your dashboard.
-              </p>
-            </div>
-          )}
-        </section>
+        <ProductReviews
+          productId={product.id}
+          slug={product.slug}
+          initialRating={product.rating}
+          initialPage={reviewPage}
+        />
       </div>
 
       {product.related.length > 0 && (

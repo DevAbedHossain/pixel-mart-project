@@ -2,7 +2,7 @@
  * Browser-side API calls for signed-in features. Sends the Better Auth cookie
  * and turns the backend's error envelope into a plain result.
  */
-import { API_URL } from "@/lib/api";
+import { API_URL, type ProductReview } from "@/lib/api";
 
 export interface FieldIssue {
   field: string;
@@ -84,3 +84,26 @@ export const getCart = () => apiFetch<{ items: CartLine[] }>("/cart");
 
 export const addToCart = (productId: string) =>
   apiFetch<{ items: CartLine[] }>("/cart/items", { method: "POST", body: JSON.stringify({ productId }) });
+
+/* ---------- Reviews (buyers) ---------- */
+
+export interface MyReviewStatus {
+  canReview: boolean;
+  reason: string | null;
+  review: ProductReview | null;
+}
+
+export interface ReviewWriteResult {
+  review: ProductReview | null;
+  productRating: { average: number; count: number };
+}
+
+export const getMyReviewStatus = (productId: string) => apiFetch<MyReviewStatus>(`/reviews/product/${productId}/me`);
+
+export const createReview = (productId: string, input: { rating: number; comment: string }) =>
+  apiFetch<ReviewWriteResult>(`/reviews/product/${productId}`, { method: "POST", body: JSON.stringify(input) });
+
+export const updateReview = (reviewId: string, input: { rating: number; comment: string }) =>
+  apiFetch<ReviewWriteResult>(`/reviews/${reviewId}`, { method: "PATCH", body: JSON.stringify(input) });
+
+export const deleteReview = (reviewId: string) => apiFetch<ReviewWriteResult>(`/reviews/${reviewId}`, { method: "DELETE" });
