@@ -6,6 +6,7 @@ import {
     reviewCollection,
     type LatestReviewView,
     type MyReviewStatus,
+    type MyReviewsView,
     type Paged,
     type Review,
     type ReviewView,
@@ -223,6 +224,81 @@ async function createReview(productIdRaw: string, body: unknown, buyer: AuthUser
     }
 }
 
+/**
+ * GET /api/v1/reviews/me — the buyer's own reviews (newest first) and the
+ * purchased products still waiting for a review (brief: My Reviews).
+ */
+async function myReviews(buyer: AuthUser): Promise<ServiceResult<MyReviewsView>> {
+    const [reviews, orders] = await Promise.all([
+        reviewCollection.find({ buyerId: buyer.userId }).sort({ createdAt: -1 }).toArray(),
+        orderCollection
+            .find({ buyerId: buyer.userId, status: "paid" }, { projection: { items: 1, paidAt: 1, createdAt: 1 } })
+            .sort({ paidAt: 1 })
+            .toArray(),
+    ]);
+
+    // First purchase date per product.
+    const purchasedAt = new Map<string, Date>();
+    for (const order of orders) {
+        for (const item of order.items) {
+            const key = String(item.productId);
+            if (!purchasedAt.has(key)) purchasedAt.set(key, order.paidAt ?? order.createdAt);
+        }
+    }
+
+    const productIds = [...new Set([...reviews.map((r) => String(r.productId)), ...purchasedAt.keys()])].map((id) => new ObjectId(id));
+    const products = await productCollection
+        .find(
+            { _id: { $in: productIds } },
+            { projection: { name: 1, slug: 1, thumbnail: 1, sellerId: 1, sellerName: 1, status: 1, deletedAt: 1 } }
+        )
+        .toArray();
+    const byId = new Map(products.map((product) => [String(product._id), product]));
+    const isPublic = (product: (typeof products)[number] | undefined) =>
+        product !== undefined && product.status === "approved" && product.deletedAt === null;
+
+    const reviewed = new Set(reviews.map((review) => String(review.productId)));
+    const toReview = [...purchasedAt.entries()]
+        .filter(([id]) => !reviewed.has(id))
+        .map(([id, date]) => ({ product: byId.get(id), date }))
+        // Same rule as createReview: only public products, never one's own.
+        .filter(({ product }) => isPublic(product) && product!.sellerId !== buyer.userId)
+        .map(({ product, date }) => ({
+            productId: String(product!._id),
+            name: product!.name,
+            slug: product!.slug,
+            thumbnail: product!.thumbnail,
+            sellerName: product!.sellerName,
+            purchasedAt: date,
+        }))
+        .sort((a, b) => b.purchasedAt.getTime() - a.purchasedAt.getTime());
+
+    const total = reviews.reduce((sum, review) => sum + review.rating, 0);
+    return {
+        ok: true,
+        data: {
+            stats: { count: reviews.length, averageGiven: reviews.length ? Math.round((total / reviews.length) * 10) / 10 : 0 },
+            reviews: reviews.map((review) => {
+                const product = byId.get(String(review.productId));
+                return {
+                    id: String(review._id),
+                    rating: review.rating,
+                    comment: review.comment,
+                    createdAt: review.createdAt,
+                    updatedAt: review.updatedAt,
+                    product: {
+                        id: String(review.productId),
+                        name: product?.name ?? "Removed product",
+                        slug: isPublic(product) ? product!.slug : null,
+                        thumbnail: product?.thumbnail ?? null,
+                    },
+                };
+            }),
+            toReview,
+        },
+    };
+}
+
 /** PATCH /api/v1/reviews/:id — the buyer edits their own review. */
 async function updateReview(idRaw: string, body: unknown, buyer: AuthUser): Promise<ServiceResult<ReviewWriteResult>> {
     const id = parseId(idRaw);
@@ -259,6 +335,7 @@ export default {
     listProductReviews,
     latestReviews,
     myReviewStatus,
+    myReviews,
     createReview,
     updateReview,
     deleteReview,

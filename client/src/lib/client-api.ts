@@ -264,3 +264,32 @@ export const getOwnership = (productId: string) =>
 /** A 5-minute link to a purchased file. */
 export const getDownloadLink = (productId: string) =>
   apiFetch<{ url: string; fileName: string; expiresAt: string }>(`/purchases/library/${productId}/download`, { method: "POST" });
+
+/* ---------- My Reviews (buyer dashboard) ---------- */
+
+export interface MyReview {
+  id: string;
+  rating: number;
+  comment: string;
+  createdAt: string;
+  updatedAt: string;
+  /** slug is null when the product is no longer public. */
+  product: { id: string; name: string; slug: string | null; thumbnail: string | null };
+}
+
+export interface ReviewableProduct {
+  productId: string;
+  name: string;
+  slug: string;
+  thumbnail: string;
+  sellerName: string;
+  purchasedAt: string;
+}
+
+export interface MyReviews {
+  stats: { count: number; averageGiven: number };
+  reviews: MyReview[];
+  toReview: ReviewableProduct[];
+}
+
+export const getMyReviews = () => apiFetch<MyReviews>("/reviews/me");

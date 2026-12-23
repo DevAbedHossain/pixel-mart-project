@@ -81,6 +81,33 @@ export interface MyReviewStatus {
     review: ReviewView | null;
 }
 
+/** One of the buyer's reviews, with the product it belongs to (GET /reviews/me). */
+export interface MyReviewView {
+    id: string;
+    rating: number;
+    comment: string;
+    createdAt: Date;
+    updatedAt: Date;
+    /** slug is null when the product is no longer public. */
+    product: { id: string; name: string; slug: string | null; thumbnail: string | null };
+}
+
+/** A product the buyer paid for and hasn't reviewed yet. */
+export interface ReviewableProduct {
+    productId: string;
+    name: string;
+    slug: string;
+    thumbnail: string;
+    sellerName: string;
+    purchasedAt: Date;
+}
+
+export interface MyReviewsView {
+    stats: { count: number; averageGiven: number };
+    reviews: MyReviewView[];
+    toReview: ReviewableProduct[];
+}
+
 /** Returned after a write, so the page can update the rating without a reload. */
 export interface ReviewWriteResult {
     review: ReviewView | null;

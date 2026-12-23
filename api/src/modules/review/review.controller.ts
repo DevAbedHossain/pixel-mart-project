@@ -47,6 +47,11 @@ async function myReviewStatus(req: Request, res: Response): Promise<void> {
     sendResult(res, await reviewService.myReviewStatus(String(req.params.productId), authUserOf(res)));
 }
 
+/** GET /api/v1/reviews/me — the buyer's reviews and products waiting for one. */
+async function myReviews(req: Request, res: Response): Promise<void> {
+    sendResult(res, await reviewService.myReviews(authUserOf(res)));
+}
+
 /** POST /api/v1/reviews/product/:productId — Body: { rating, comment } */
 async function createReview(req: Request, res: Response): Promise<void> {
     sendResult(res, await reviewService.createReview(String(req.params.productId), req.body, authUserOf(res)), 201);
@@ -66,6 +71,7 @@ export default {
     latestReviews,
     listProductReviews,
     myReviewStatus,
+    myReviews,
     createReview,
     updateReview,
     deleteReview,
