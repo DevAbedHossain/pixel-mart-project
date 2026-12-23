@@ -44,7 +44,7 @@ export function Hero({ products }: { products: ProductCard[] }) {
             Digital products made by <span className="text-primary italic">independent creators</span>.
           </h1>
           <p className="mt-6 max-w-xl text-lg leading-relaxed text-muted-foreground sm:text-xl">
-            Find ready-to-use design and code for your next project. Pay securely in Taka and download your files right
+            Find ready-to-use design and code for your next project. Pay securely in US dollars and download your files right
             after checkout.
           </p>
 

@@ -26,7 +26,7 @@
 |----|----------|------|--------|
 | D-01 (backend) | Backend: Node.js + Express 5 + TypeScript (run with tsx), MongoDB via the official driver, dotenv, cors; layout follows the owner's reference repo; backend folder `api/`. Validation and test libraries to be chosen when needed | 2026-12-21 | Project owner (to re-verify against the brief) |
 | D-01 (auth) | Authentication: Better Auth (email/password, httpOnly session cookie, MongoDB adapter, `role` server-owned, default `buyer`), mounted at `/api/auth/*`. Uses 4 collections (`user`, `session`, `account`, `verification`) of the six allowed. MongoDB driver pinned to v7 for compatibility | 2026-12-22 | Project owner, chosen over a 1-collection custom JWT after the collection cost was explained |
-| D-04 (provider) | Payment provider: SSLCommerz (sandbox until go-live), currency BDT. Payment details embedded in `orders` (no separate `payments` collection). Success callback and IPN both verify with the SSLCommerz validation API | 2026-12-22 | Project owner |
+| D-04 (provider) | Payment provider: SSLCommerz (sandbox until go-live), currency USD (SSLCommerz converts and settles in BDT; verification checks the USD amount). Payment details embedded in `orders` (no separate `payments` collection). Success callback and IPN both verify with the SSLCommerz validation API | 2026-12-22 | Project owner |
 
 ## 3. Architecture Decision Records (`REC`, status: Proposed)
 | ADR | Decision | Reason | Depends on |

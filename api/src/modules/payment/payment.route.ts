@@ -6,6 +6,7 @@ import paymentController from "./payment.controller.ts";
 export const paymentRouter = Router();
 
 // Buyer actions (brief: "Allow logged-in Buyers to add products to their cart and proceed to checkout").
+paymentRouter.get("/preview", verifyToken, verifyBuyer, paymentController.preview);
 paymentRouter.post("/checkout", verifyToken, verifyBuyer, paymentController.checkout);
 paymentRouter.get("/orders/:orderId", verifyToken, verifyBuyer, paymentController.getOrder);
 

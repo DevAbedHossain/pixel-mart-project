@@ -2,11 +2,15 @@ import { ObjectId, MongoServerError } from "mongodb";
 import SSLCommerzPayment from "sslcommerz-lts";
 import { env } from "../../config/env.ts";
 import { productCollection } from "../catalog/catalog.model.ts";
+import { buildCart, readCart, removeFromCart } from "../cart/cart.service.ts";
 import type { AuthUser } from "../identity/auth.guard.ts";
 import {
     orderCollection,
+    type BillingDetails,
     type CallbackOutcome,
+    type CheckoutPreview,
     type CheckoutResponse,
+    type FieldIssue,
     type Order,
     type OrderView,
     type ServiceResult,
@@ -19,15 +23,71 @@ const UUID_V4 = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f
 /** SSLCommerz ids are alphanumeric. Strict, because the SDK puts val_id into a URL unescaped. */
 const SSL_ID = /^[A-Za-z0-9_]{1,100}$/;
 
-/** SSLCommerz settles in BDT only (D-04). */
-const CURRENCY = "BDT";
+/** Prices are in US dollars; SSLCommerz converts and settles in BDT (D-04). */
+const CURRENCY = "USD";
 
-const fail = (status: number, code: string, message: string): ServiceResult<never> => ({
+/** Same limit as the cart. */
+const ITEMS_MAX = 20;
+
+const fail = (status: number, code: string, message: string, details?: FieldIssue[]): ServiceResult<never> => ({
     ok: false,
     status,
     code,
     message,
+    ...(details ? { details } : {}),
 });
+
+const sameSet = (a: string[], b: string[]) => a.length === b.length && a.every((id) => b.includes(id));
+
+const orderProductIds = (order: Order) => order.items.map((item) => String(item.productId));
+
+/* ---------- Input ---------- */
+
+/** Unique product ids from an array (body) or a comma list (query). Null when invalid. */
+function parseProductIds(raw: unknown): string[] | null {
+    const list = Array.isArray(raw) ? raw : typeof raw === "string" ? raw.split(",") : null;
+    if (list === null || list.length === 0 || list.length > ITEMS_MAX) return null;
+    if (!list.every((id) => typeof id === "string" && /^[a-f0-9]{24}$/i.test(id.trim()))) return null;
+    return [...new Set(list.map((id: string) => id.trim().toLowerCase()))];
+}
+
+/** Trimmed string of the allowed length, or an issue. */
+function text(
+    record: Record<string, unknown>,
+    field: keyof BillingDetails,
+    label: string,
+    min: number,
+    max: number,
+    issues: FieldIssue[]
+): string {
+    const value = typeof record[field] === "string" ? (record[field] as string).trim().replace(/\s+/g, " ") : "";
+    if (value.length < min || value.length > max) {
+        issues.push({
+            field: `billing.${field}`,
+            code: value.length === 0 && min > 0 ? "REQUIRED" : "INVALID_LENGTH",
+            message: min > 0 && value.length === 0 ? `${label} is required.` : `${label} must be ${min}–${max} characters.`,
+        });
+    }
+    return value;
+}
+
+/** Billing details SSLCommerz requires. Optional address fields get gateway placeholders. */
+function parseBilling(raw: unknown, issues: FieldIssue[]): BillingDetails {
+    const record = typeof raw === "object" && raw !== null ? (raw as Record<string, unknown>) : {};
+
+    const name = text(record, "name", "Full name", 2, 80, issues);
+    const phone = text(record, "phone", "Phone number", 1, 20, issues);
+    const digits = phone.replace(/\D/g, "");
+    if (phone && (!/^\+?[\d\s-]+$/.test(phone) || digits.length < 7 || digits.length > 15)) {
+        issues.push({ field: "billing.phone", code: "INVALID_FORMAT", message: "Enter a valid phone number, e.g. +8801712345678." });
+    }
+    const country = text(record, "country", "Country", 2, 56, issues);
+    const city = text(record, "city", "City", 2, 56, issues);
+    const address = text(record, "address", "Address", 0, 120, issues);
+    const postcode = text(record, "postcode", "Postcode", 0, 12, issues);
+
+    return { name, phone, country, city, address: address || "N/A", postcode: postcode || "0000" };
+}
 
 /* ---------- SSLCommerz ---------- */
 
@@ -37,7 +97,7 @@ function gateway(): SSLCommerzPayment | null {
 }
 
 /** Opens an SSLCommerz session for the order and stores its payment page URL. */
-async function openGatewaySession(order: Order, buyer: AuthUser): Promise<ServiceResult<string>> {
+async function openGatewaySession(order: Order, buyer: AuthUser, billing: BillingDetails): Promise<ServiceResult<string>> {
     const sslcz = gateway();
     if (sslcz === null) {
         return fail(503, "PAYMENT_NOT_CONFIGURED", "Payments are not available right now.");
@@ -47,24 +107,25 @@ async function openGatewaySession(order: Order, buyer: AuthUser): Promise<Servic
     const response = await sslcz
         .init({
             total_amount: (order.total.amount / 100).toFixed(2),
-            currency: CURRENCY,
+            currency: order.total.currency,
             tran_id: order.payment.tranId,
             success_url: `${callback}/success`,
             fail_url: `${callback}/fail`,
             cancel_url: `${callback}/cancel`,
             ipn_url: `${callback}/ipn`,
             shipping_method: "NO",
+            num_of_item: order.items.length,
             product_name: order.items.map((item) => item.titleSnapshot).join(", ").slice(0, 255),
             product_category: "Digital product",
             product_profile: "non-physical-goods",
-            // Identity comes from the session; address fields are gateway-required placeholders.
-            cus_name: buyer.name || "PixelMart buyer",
+            // The email comes from the session, never the form.
+            cus_name: billing.name,
             cus_email: buyer.email,
-            cus_add1: "N/A",
-            cus_city: "Dhaka",
-            cus_postcode: "1000",
-            cus_country: "Bangladesh",
-            cus_phone: "01700000000",
+            cus_phone: billing.phone,
+            cus_add1: billing.address,
+            cus_city: billing.city,
+            cus_postcode: billing.postcode,
+            cus_country: billing.country,
         })
         .catch((err: unknown) => ({ failedreason: String(err) }) as { GatewayPageURL?: string; failedreason?: string });
 
@@ -89,7 +150,7 @@ function toCheckoutResponse(order: Order, redirectUrl: string): CheckoutResponse
 }
 
 /** Returns the existing order's checkout response (idempotent replay, E-06 / E-10). */
-async function replay(order: Order, buyer: AuthUser): Promise<ServiceResult<CheckoutResponse>> {
+async function replay(order: Order, buyer: AuthUser, billing: BillingDetails): Promise<ServiceResult<CheckoutResponse>> {
     if (order.status === "paid") return fail(409, "ALREADY_OWNED", "You already own this product.");
     if (order.status !== "pending") {
         return fail(409, "IDEMPOTENCY_CONFLICT", "This checkout has ended. Start a new one.");
@@ -98,15 +159,46 @@ async function replay(order: Order, buyer: AuthUser): Promise<ServiceResult<Chec
     if (order.payment.gatewayUrl) return { ok: true, data: toCheckoutResponse(order, order.payment.gatewayUrl) };
 
     // A previous attempt could not reach the gateway; try again for the same order.
-    const opened = await openGatewaySession(order, buyer);
+    const opened = await openGatewaySession(order, buyer, billing);
     return opened.ok ? { ok: true, data: toCheckoutResponse(order, opened.data) } : opened;
+}
+
+/* ---------- Preview (checkout page) ---------- */
+
+/**
+ * GET /api/v1/payments/preview?productIds=a,b — the order summary before payment.
+ * Without productIds it previews the whole cart. Prices come from the database.
+ */
+async function preview(query: Record<string, unknown>, buyer: AuthUser): Promise<ServiceResult<CheckoutPreview>> {
+    const direct = query.productIds !== undefined;
+    let entries;
+
+    if (direct) {
+        const ids = parseProductIds(query.productIds);
+        if (ids === null) return fail(400, "VALIDATION_ERROR", `productIds must be 1–${ITEMS_MAX} valid product ids.`);
+        const now = new Date();
+        entries = ids.map((id) => ({ productId: new ObjectId(id), addedAt: now }));
+    } else {
+        entries = await readCart(buyer);
+    }
+
+    const view = await buildCart(entries, buyer);
+    return {
+        ok: true,
+        data: {
+            source: direct ? "direct" : "cart",
+            ...view,
+            gateway: { provider: "sslcommerz", available: gateway() !== null, sandbox: !env.sslcommerz_is_live },
+        },
+    };
 }
 
 /* ---------- Checkout (EP-18) ---------- */
 
 /**
- * POST /api/v1/payments/checkout — creates a pending order with a server-side
- * price snapshot and opens an SSLCommerz session (ORDER_AND_PAYMENT_FLOW.md §1).
+ * POST /api/v1/payments/checkout  body: { productIds, billing }
+ * Creates one pending order for the products, with server-side price
+ * snapshots, and opens an SSLCommerz session (ORDER_AND_PAYMENT_FLOW.md §1).
  */
 async function checkout(
     body: unknown,
@@ -117,54 +209,73 @@ async function checkout(
         return fail(400, "VALIDATION_ERROR", "Header Idempotency-Key must be a UUID v4.");
     }
 
-    const productId = typeof body === "object" && body !== null ? (body as { productId?: unknown }).productId : undefined;
-    if (typeof productId !== "string" || !ObjectId.isValid(productId) || productId.length !== 24) {
-        return fail(400, "VALIDATION_ERROR", "productId must be a valid product id.");
+    const record = typeof body === "object" && body !== null ? (body as Record<string, unknown>) : {};
+    const issues: FieldIssue[] = [];
+    const productIds = parseProductIds(record.productIds);
+    if (productIds === null) {
+        issues.push({ field: "productIds", code: "INVALID", message: `Choose 1–${ITEMS_MAX} products to buy.` });
     }
-    const productObjectId = new ObjectId(productId);
+    const billing = parseBilling(record.billing, issues);
+    if (productIds === null || issues.length > 0) {
+        return fail(400, "VALIDATION_ERROR", "Please check your billing details.", issues);
+    }
 
     // Same key again → the original order, never a second one (E-06).
     const previous = await orderCollection.findOne({ buyerId: buyer.userId, idempotencyKey });
     if (previous !== null) {
-        if (!previous.items[0]?.productId.equals(productObjectId)) {
-            return fail(409, "IDEMPOTENCY_CONFLICT", "This request key was already used for a different product.");
+        if (!sameSet(orderProductIds(previous), productIds)) {
+            return fail(409, "IDEMPOTENCY_CONFLICT", "This request key was already used for different products.");
         }
-        return replay(previous, buyer);
+        return replay(previous, buyer, billing);
     }
 
-    // Price and visibility come from the database, never the client (BR-08, S-04).
-    const product = await productCollection.findOne({ _id: productObjectId, status: "approved", deletedAt: null });
-    if (product === null) return fail(404, "NOT_FOUND", "Product not found.");
-
-    if (product.sellerId === buyer.userId) return fail(403, "FORBIDDEN", "You can't buy your own product.");
-
-    // The discount price, when set, is what the buyer pays.
-    const unitPrice = product.discountPrice ?? product.price;
-    if (unitPrice.currency !== CURRENCY || unitPrice.amount <= 0) {
-        return fail(409, "CONFLICT", "This product can't be bought online right now.");
-    }
-
-    // Repeat purchases are blocked; an open checkout for the same product is reused (BR-10, E-10; default pending D-04).
-    const existing = await orderCollection.findOne(
-        { buyerId: buyer.userId, "items.productId": productObjectId, status: { $in: ["paid", "pending"] } },
-        { sort: { createdAt: -1 } }
-    );
-    if (existing !== null) return replay(existing, buyer);
-
+    // Price, visibility and ownership come from the database, never the client (BR-08, S-04).
     const now = new Date();
+    const view = await buildCart(
+        productIds.map((id) => ({ productId: new ObjectId(id), addedAt: now })),
+        buyer
+    );
+    const blocked = view.items.find((item) => !item.available);
+    if (blocked) {
+        const owned = blocked.unavailableReason === "You already own this product.";
+        return fail(
+            409,
+            owned ? "ALREADY_OWNED" : "ITEM_UNAVAILABLE",
+            blocked.price ? `${blocked.name}: ${blocked.unavailableReason}` : (blocked.unavailableReason ?? "A product is unavailable.")
+        );
+    }
+    if (view.items.some((item) => item.finalPrice?.currency !== CURRENCY || item.finalPrice.amount <= 0)) {
+        return fail(409, "CONFLICT", "One of these products can't be bought online right now.");
+    }
+
+    // A new Pay click always gets a fresh order and gateway session: SSLCommerz
+    // sessions expire and end after a failed attempt, so an old payment page
+    // can't be reused. Older open orders for these products are closed (BR-10, E-10);
+    // if one of them is still paid late, confirmPayment upgrades it (E-12).
+    const productObjectIds = productIds.map((id) => new ObjectId(id));
+    await orderCollection.updateMany(
+        { buyerId: buyer.userId, status: "pending", "items.productId": { $in: productObjectIds } },
+        { $set: { status: "cancelled", updatedAt: now } }
+    );
+
+    const products = await productCollection
+        .find({ _id: { $in: productObjectIds } }, { projection: { sellerId: 1 } })
+        .toArray();
+    const sellerOf = new Map(products.map((product) => [String(product._id), product.sellerId]));
+
     const orderId = new ObjectId();
     const order: Order = {
         _id: orderId,
         buyerId: buyer.userId,
-        items: [
-            {
-                productId: product._id,
-                sellerId: product.sellerId,
-                titleSnapshot: product.name,
-                priceSnapshot: unitPrice,
-            },
-        ],
-        total: { amount: unitPrice.amount, currency: unitPrice.currency },
+        items: view.items.map((item) => ({
+            productId: new ObjectId(item.productId),
+            sellerId: sellerOf.get(item.productId) ?? item.seller!.id,
+            titleSnapshot: item.name,
+            priceSnapshot: item.finalPrice!,
+        })),
+        subtotal: view.summary.subtotal,
+        discount: view.summary.discount,
+        total: view.summary.total,
         status: "pending",
         idempotencyKey,
         payment: { provider: "sslcommerz", tranId: `PM${orderId.toHexString()}`, gatewayUrl: null, valId: null, verifiedAt: null },
@@ -179,12 +290,12 @@ async function checkout(
         // A concurrent request with the same key won the unique index; replay its order.
         if (err instanceof MongoServerError && err.code === 11000) {
             const winner = await orderCollection.findOne({ buyerId: buyer.userId, idempotencyKey });
-            if (winner !== null) return replay(winner, buyer);
+            if (winner !== null) return replay(winner, buyer, billing);
         }
         throw err;
     }
 
-    const opened = await openGatewaySession(order, buyer);
+    const opened = await openGatewaySession(order, buyer, billing);
     if (!opened.ok) return opened;
 
     return { ok: true, data: toCheckoutResponse(order, opened.data) };
@@ -199,6 +310,11 @@ async function getOrder(orderId: string, buyer: AuthUser): Promise<ServiceResult
     const order = await orderCollection.findOne({ _id: new ObjectId(orderId), buyerId: buyer.userId });
     if (order === null) return fail(404, "NOT_FOUND", "Order not found.");
 
+    const products = await productCollection
+        .find({ _id: { $in: order.items.map((item) => item.productId) } }, { projection: { slug: 1, thumbnail: 1 } })
+        .toArray();
+    const byId = new Map(products.map((product) => [String(product._id), product]));
+
     return {
         ok: true,
         data: {
@@ -207,9 +323,14 @@ async function getOrder(orderId: string, buyer: AuthUser): Promise<ServiceResult
                 status: order.status,
                 items: order.items.map((item) => ({
                     productId: String(item.productId),
+                    slug: byId.get(String(item.productId))?.slug ?? null,
+                    thumbnail: byId.get(String(item.productId))?.thumbnail ?? null,
                     title: item.titleSnapshot,
                     price: item.priceSnapshot,
                 })),
+                // Orders made before subtotal/discount existed: the total stands in.
+                subtotal: order.subtotal ?? order.total,
+                discount: order.discount ?? { amount: 0, currency: order.total.currency },
                 total: order.total,
                 paidAt: order.paidAt,
                 createdAt: order.createdAt,
@@ -250,13 +371,17 @@ async function confirmPayment(body: unknown): Promise<CallbackOutcome> {
     const sslcz = gateway();
     if (sslcz === null) return { orderId };
 
+    // SSLCommerz settles in BDT: `amount`/`currency` are the BDT settlement and
+    // `currency_amount`/`currency_type` are what we charged (USD).
     const validation = await sslcz.validate({ val_id: valId }).catch(() => null);
+    const chargedCurrency = validation?.currency_type ?? validation?.currency;
+    const chargedAmount = validation?.currency_amount ?? validation?.amount;
     const verified =
         validation !== null &&
         (validation.status === "VALID" || validation.status === "VALIDATED") &&
         validation.tran_id === tranId &&
-        validation.currency === order.total.currency &&
-        Math.round(Number(validation.amount) * 100) === order.total.amount;
+        chargedCurrency === order.total.currency &&
+        Math.round(Number(chargedAmount) * 100) === order.total.amount;
 
     if (!verified) {
         console.error("Payment confirm NO_OP: validation failed", { orderId, status: validation?.status });
@@ -277,8 +402,16 @@ async function confirmPayment(body: unknown): Promise<CallbackOutcome> {
         }
     );
 
-    if (updated.modifiedCount === 1 && order.status !== "pending") {
-        console.warn("Late payment upgraded order to paid", { orderId, from: order.status });
+    if (updated.modifiedCount === 1) {
+        // Only the request that flipped the order does the follow-up work.
+        const productIds = order.items.map((item) => item.productId);
+        await Promise.all([
+            productCollection.updateMany({ _id: { $in: productIds } }, { $inc: { totalSales: 1 } }),
+            removeFromCart(order.buyerId, productIds),
+        ]);
+        if (order.status !== "pending") {
+            console.warn("Late payment upgraded order to paid", { orderId, from: order.status });
+        }
     }
 
     return { orderId };
@@ -301,6 +434,7 @@ async function closePayment(body: unknown, status: "failed" | "cancelled"): Prom
 }
 
 export default {
+    preview,
     checkout,
     getOrder,
     confirmPayment,

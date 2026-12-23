@@ -12,13 +12,18 @@ declare module "sslcommerz-lts" {
         code?: string;
     }
 
-    /** Validation API response (subset). `amount` is a decimal string in taka. */
+    /**
+     * Validation API response (subset). `amount`/`currency` are the BDT settlement;
+     * `currency_amount`/`currency_type` are the amount and currency sent at init (e.g. USD).
+     */
     export interface SSLCommerzValidationResponse {
         status?: string;
         tran_id?: string;
         val_id?: string;
         amount?: string;
         currency?: string;
+        currency_type?: string;
+        currency_amount?: string;
     }
 
     export default class SSLCommerzPayment {

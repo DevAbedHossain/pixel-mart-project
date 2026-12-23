@@ -3,7 +3,7 @@ import { db } from "../../config/db.ts";
 
 /* ---------- Database document ---------- */
 
-/** Money in minor units (paisa) plus a currency code. 1500 taka = { amount: 150000, currency: "BDT" }. */
+/** Money in minor units (cents) plus a currency code. $15.00 = { amount: 1500, currency: "USD" }. */
 export interface Money {
     amount: number;
     currency: string;
@@ -122,7 +122,7 @@ export const userCollection = db.collection<UserProfileDoc>("user");
 export const CATALOG_SORTS = ["newest", "price_asc", "price_desc", "best_selling"] as const;
 export type CatalogSort = (typeof CATALOG_SORTS)[number];
 
-/** Validated explore-page query. Prices are in paisa here. */
+/** Validated explore-page query. Prices are in cents here. */
 export interface CatalogQuery {
     page: number;
     limit: number;

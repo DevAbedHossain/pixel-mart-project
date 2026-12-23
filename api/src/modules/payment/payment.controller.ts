@@ -17,7 +17,12 @@ function authUserOf(res: Response): AuthUser {
 function sendError(res: Response, error: ServiceError): void {
     res.status(error.status).send({
         success: false,
-        error: { code: error.code, message: error.message, requestId: requestIdOf(res) },
+        error: {
+            code: error.code,
+            message: error.message,
+            ...(error.details ? { details: error.details } : {}),
+            requestId: requestIdOf(res),
+        },
     });
 }
 
@@ -28,7 +33,19 @@ function redirectToResult(res: Response, outcome: CallbackOutcome): void {
     res.redirect(303, url.toString());
 }
 
-/** POST /api/v1/payments/checkout  body: { productId }  header: Idempotency-Key */
+/** GET /api/v1/payments/preview?productIds=a,b — order summary; no productIds = the whole cart. */
+async function preview(req: Request, res: Response): Promise<void> {
+    const result = await paymentService.preview(req.query as Record<string, unknown>, authUserOf(res));
+
+    if (!result.ok) {
+        sendError(res, result);
+        return;
+    }
+
+    res.send({ success: true, data: result.data });
+}
+
+/** POST /api/v1/payments/checkout  body: { productIds, billing }  header: Idempotency-Key */
 async function checkout(req: Request, res: Response): Promise<void> {
     const result = await paymentService.checkout(req.body, req.header("Idempotency-Key"), authUserOf(res));
 
@@ -74,6 +91,7 @@ async function ipn(req: Request, res: Response): Promise<void> {
 }
 
 export default {
+    preview,
     checkout,
     getOrder,
     success,

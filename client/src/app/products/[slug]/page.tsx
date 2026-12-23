@@ -126,7 +126,7 @@ export default async function ProductPage({ params }: PageProps<"/products/[slug
                 </>
               )}
             </div>
-            <p className="mt-1 text-sm text-muted-foreground">One-time payment. Prices in Bangladeshi Taka.</p>
+            <p className="mt-1 text-sm text-muted-foreground">One-time payment. Prices in US dollars.</p>
 
             <div className="mt-5">
               <PurchaseActions productId={product.id} sellerId={product.seller.id} slug={product.slug} />

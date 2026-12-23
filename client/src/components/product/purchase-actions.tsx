@@ -14,8 +14,9 @@ type Busy = "cart" | "buy" | null;
 
 /**
  * Buy Now / Add to Cart.
- * Guests go to Login and come back to this product. Buyers add to their cart;
- * Buy Now adds the product and opens checkout. Sellers and admins can't buy
+ * Guests go to Login first (Buy Now then continues to checkout). Add to Cart
+ * saves the product; Buy Now opens checkout for this product alone, so other
+ * cart items are not charged with it. Sellers and admins can't buy
  * (the cart API is for buyers only), and nobody can buy their own product.
  */
 export function PurchaseActions({ productId, sellerId, slug }: { productId: string; sellerId: string; slug: string }) {
@@ -46,11 +47,12 @@ export function PurchaseActions({ productId, sellerId, slug }: { productId: stri
 
   if (!user) {
     const login = `/login?next=${encodeURIComponent(`/products/${slug}`)}`;
+    const loginThenCheckout = `/login?next=${encodeURIComponent(`/checkout?product=${productId}`)}`;
     return (
       <div className="space-y-3">
         <div className="grid gap-3 sm:grid-cols-2">
           <Button asChild size="lg" className="h-12 text-base">
-            <Link href={login}>
+            <Link href={loginThenCheckout}>
               <Zap aria-hidden /> Buy now
             </Link>
           </Button>
@@ -114,16 +116,14 @@ export function PurchaseActions({ productId, sellerId, slug }: { productId: stri
     if (ok) toast.success("Added to your cart.", { action: { label: "Checkout", onClick: () => router.push("/checkout") } });
   }
 
-  async function handleBuy() {
+  function handleBuy() {
     setBusy("buy");
-    const ok = inCart || (await add());
-    if (ok) router.push("/checkout");
-    else setBusy(null);
+    router.push(`/checkout?product=${productId}`);
   }
 
   return (
     <div className="grid gap-3 sm:grid-cols-2">
-      <Button size="lg" className="h-12 text-base" disabled={busy !== null} onClick={() => void handleBuy()}>
+      <Button size="lg" className="h-12 text-base" disabled={busy !== null} onClick={handleBuy}>
         {busy === "buy" ? <Loader2 className="animate-spin" aria-hidden /> : <Zap aria-hidden />} Buy now
       </Button>
       {inCart ? (

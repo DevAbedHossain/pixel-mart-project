@@ -13,7 +13,7 @@ import {
 /* ---------- Rules ---------- */
 
 const CART_MAX = 20;
-const CURRENCY = "BDT";
+const CURRENCY = "USD";
 
 const fail = (status: number, code: string, message: string): ServiceResult<never> => ({ ok: false, status, code, message });
 
@@ -42,8 +42,11 @@ function unavailableReason(product: Product | undefined, buyer: AuthUser, owned:
 
 /* ---------- Cart view ---------- */
 
-/** Builds the cart with live product data and the order summary. Prices always come from the database. */
-async function buildCart(entries: CartEntry[], buyer: AuthUser): Promise<CartView> {
+/**
+ * Builds the cart with live product data and the order summary. Prices always
+ * come from the database. Checkout uses it too, for a cart or a single Buy now product.
+ */
+export async function buildCart(entries: CartEntry[], buyer: AuthUser): Promise<CartView> {
     const ids = entries.map((entry) => entry.productId);
     const [products, owned] = await Promise.all([
         productCollection.find({ _id: { $in: ids } }).toArray(),
@@ -88,9 +91,18 @@ async function buildCart(entries: CartEntry[], buyer: AuthUser): Promise<CartVie
     };
 }
 
-async function readCart(buyer: AuthUser): Promise<CartEntry[]> {
+export async function readCart(buyer: AuthUser): Promise<CartEntry[]> {
     const user = await cartUserCollection.findOne({ _id: new ObjectId(buyer.userId) }, { projection: { cart: 1 } });
     return user?.cart ?? [];
+}
+
+/** Drops bought products from the buyer's cart (called once an order is paid). */
+export async function removeFromCart(buyerId: string, productIds: ObjectId[]): Promise<void> {
+    if (!/^[a-f0-9]{24}$/i.test(buyerId) || productIds.length === 0) return;
+    await cartUserCollection.updateOne(
+        { _id: new ObjectId(buyerId) },
+        { $pull: { cart: { productId: { $in: productIds } } }, $set: { updatedAt: new Date() } }
+    );
 }
 
 /* ---------- Service ---------- */

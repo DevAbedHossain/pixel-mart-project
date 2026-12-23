@@ -19,7 +19,7 @@ export const FILE_TYPES = ["ZIP", "RAR", "PDF", "EPUB", "FIG", "PSD", "AI", "SKE
 export const RATINGS = [4, 3, 2, 1] as const;
 
 export const PAGE_SIZE = 12;
-const PRICE_MAX = 1_000_000;
+const PRICE_MAX = 10_000;
 
 export interface ExploreParams {
   q?: string;

@@ -2,7 +2,7 @@
  * Browser-side API calls for signed-in features. Sends the Better Auth cookie
  * and turns the backend's error envelope into a plain result.
  */
-import { API_URL, type ProductReview } from "@/lib/api";
+import { API_URL, type Money, type ProductReview } from "@/lib/api";
 
 export interface FieldIssue {
   field: string;
@@ -84,6 +84,68 @@ export const getCart = () => apiFetch<{ items: CartLine[] }>("/cart");
 
 export const addToCart = (productId: string) =>
   apiFetch<{ items: CartLine[] }>("/cart/items", { method: "POST", body: JSON.stringify({ productId }) });
+
+export const removeFromCart = (productId: string) => apiFetch<{ items: CartLine[] }>(`/cart/items/${productId}`, { method: "DELETE" });
+
+/* ---------- Checkout (SSLCommerz) ---------- */
+
+export interface CheckoutItem {
+  productId: string;
+  slug: string | null;
+  name: string;
+  thumbnail: string | null;
+  category: string | null;
+  seller: { id: string; name: string } | null;
+  price: Money | null;
+  discountPrice: Money | null;
+  finalPrice: Money | null;
+  available: boolean;
+  unavailableReason: string | null;
+}
+
+export interface CheckoutPreview {
+  /** "cart" = the whole cart; "direct" = Buy now products from the URL. */
+  source: "cart" | "direct";
+  items: CheckoutItem[];
+  summary: { itemCount: number; subtotal: Money; discount: Money; total: Money };
+  gateway: { provider: "sslcommerz"; available: boolean; sandbox: boolean };
+}
+
+export interface BillingInput {
+  name: string;
+  phone: string;
+  country: string;
+  city: string;
+  address: string;
+  postcode: string;
+}
+
+export type OrderStatus = "pending" | "paid" | "failed" | "cancelled";
+
+export interface OrderDetails {
+  id: string;
+  status: OrderStatus;
+  items: { productId: string; slug: string | null; thumbnail: string | null; title: string; price: Money }[];
+  subtotal: Money;
+  discount: Money;
+  total: Money;
+  paidAt: string | null;
+  createdAt: string;
+}
+
+/** Order summary before payment. No ids = the whole cart. */
+export const getCheckoutPreview = (productIds?: string[]) =>
+  apiFetch<CheckoutPreview>(`/payments/preview${productIds?.length ? `?productIds=${productIds.join(",")}` : ""}`);
+
+/** Creates the order and returns the SSLCommerz payment page URL. */
+export const startCheckout = (productIds: string[], billing: BillingInput, idempotencyKey: string) =>
+  apiFetch<{ order: { id: string; status: OrderStatus; total: Money }; payment: { redirectUrl: string } }>("/payments/checkout", {
+    method: "POST",
+    body: JSON.stringify({ productIds, billing }),
+    headers: { "Idempotency-Key": idempotencyKey },
+  });
+
+export const getOrder = (orderId: string) => apiFetch<{ order: OrderDetails }>(`/payments/orders/${orderId}`);
 
 /* ---------- Reviews (buyers) ---------- */
 

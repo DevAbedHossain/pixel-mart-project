@@ -7,7 +7,7 @@ import { SectionHeading } from "@/components/shared/section-heading";
 const STEPS = {
   buyers: [
     { title: "Find what you need", text: "Search by name, creator or tag, then filter by category, price, rating and file type." },
-    { title: "Pay securely", text: "Check the order summary, then pay in Taka through SSLCommerz." },
+    { title: "Pay securely", text: "Check the order summary, then pay through SSLCommerz by card or mobile banking." },
     { title: "Download any time", text: "Purchased files stay in your library, and you can review what you bought." },
   ],
   sellers: [

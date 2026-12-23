@@ -8,7 +8,7 @@ export const API_URL = process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:5000
 
 /* ---------- Types (match the backend responses) ---------- */
 
-/** Money in paisa: { amount: 150000, currency: "BDT" } is ৳1,500. */
+/** Money in cents: { amount: 1500, currency: "USD" } is $15. */
 export interface Money {
   amount: number;
   currency: string;

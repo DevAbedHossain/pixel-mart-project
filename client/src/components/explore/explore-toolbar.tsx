@@ -85,10 +85,10 @@ function activeChips(params: ExploreParams, categories: Category[]) {
   if (params.minPrice !== undefined || params.maxPrice !== undefined) {
     const label =
       params.minPrice !== undefined && params.maxPrice !== undefined
-        ? `৳${params.minPrice}–৳${params.maxPrice}`
+        ? `$${params.minPrice}–$${params.maxPrice}`
         : params.minPrice !== undefined
-          ? `From ৳${params.minPrice}`
-          : `Up to ৳${params.maxPrice}`;
+          ? `From $${params.minPrice}`
+          : `Up to $${params.maxPrice}`;
     chips.push({ label, clear: { minPrice: undefined, maxPrice: undefined } });
   }
   if (params.rating) chips.push({ label: `${params.rating}★ & up`, clear: { rating: undefined } });

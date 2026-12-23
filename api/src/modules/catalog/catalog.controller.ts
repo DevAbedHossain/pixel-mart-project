@@ -42,7 +42,7 @@ const idOf = (req: Request) => String(req.params.id);
 
 /**
  * GET /api/v1/products
- *   ?q=&category=<slug>&minPrice=&maxPrice=(taka)&rating=(0-5)&fileType=&seller=<id>
+ *   ?q=&category=<slug>&minPrice=&maxPrice=(dollars)&rating=(0-5)&fileType=&seller=<id>
  *   &sort=newest|price_asc|price_desc|best_selling&page=&limit=
  */
 async function listProducts(req: Request, res: Response): Promise<void> {
@@ -69,7 +69,7 @@ async function getProductDetails(req: Request, res: Response): Promise<void> {
 /**
  * POST /api/v1/products
  * Body: { name, categoryId, shortDescription, description, thumbnail, previewImages[],
- *         fileUrl, fileType, fileSize (bytes), price (taka), discountPrice? (taka), tags[] }
+ *         fileUrl, fileType, fileSize (bytes), price (dollars), discountPrice? (dollars), tags[] }
  */
 async function createProduct(req: Request, res: Response): Promise<void> {
     sendResult(res, await catalogService.createProduct(req.body, authUserOf(res)), 201);

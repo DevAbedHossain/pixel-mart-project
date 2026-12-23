@@ -32,10 +32,10 @@ const DEFAULT_PAGE = 1;
 const DEFAULT_LIMIT = 12;
 const MAX_LIMIT = 48;
 
-const CURRENCY = "BDT";
-/** SSLCommerz does not accept payments under 10 taka. */
-const PRICE_MIN = 10;
-const PRICE_MAX = 1_000_000;
+const CURRENCY = "USD";
+/** Whole-dollar floor keeps every sale above the SSLCommerz minimum (10 BDT). */
+const PRICE_MIN = 1;
+const PRICE_MAX = 10_000;
 const FILE_SIZE_MAX = 5 * 1024 ** 3; // 5 GB
 const PREVIEW_MAX = 6;
 const TAGS_MAX = 10;
@@ -60,7 +60,7 @@ const SORT_ORDER: Record<CatalogSort, Record<string, 1 | -1>> = {
     best_selling: { totalSales: -1, "rating.average": -1, _id: -1 },
 };
 
-/** The price a buyer pays, in paisa. */
+/** The price a buyer pays, in cents. */
 const FINAL_PRICE = { $ifNull: ["$discountPrice.amount", "$price.amount"] };
 
 /** Only the fields a card needs. `file` (with its private link) is never read. */
@@ -179,9 +179,9 @@ function isHttpUrl(value: unknown): value is string {
     }
 }
 
-/** Taka amount with at most two decimals → paisa. */
-function toMinor(taka: number): Money {
-    return { amount: Math.round(taka * 100), currency: CURRENCY };
+/** Dollar amount with at most two decimals → cents. */
+function toMinor(dollars: number): Money {
+    return { amount: Math.round(dollars * 100), currency: CURRENCY };
 }
 
 const escapeRegex = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
@@ -340,7 +340,7 @@ function checkPrice(value: unknown, field: string, issues: ValidationIssue[]): n
         issues.push({
             field,
             code: "INVALID_FIELD",
-            message: `${field} must be a number of taka from ${PRICE_MIN} to ${PRICE_MAX}, with at most 2 decimals.`,
+            message: `${field} must be a dollar amount from ${PRICE_MIN} to ${PRICE_MAX}, with at most 2 decimals.`,
         });
         return undefined;
     }

@@ -51,7 +51,7 @@ const VALUES: { icon: LucideIcon; title: string; text: string }[] = [
 const JOURNEYS: { label: string; title: string; steps: { icon: LucideIcon; title: string; text: string }[]; cta: { label: string; href: string } }[] = [
   {
     label: "For buyers",
-    title: "Find it, pay in Taka, download.",
+    title: "Find it, pay securely, download.",
     steps: [
       { icon: Search, title: "Browse", text: "Search and filter by category, price, rating and file type." },
       { icon: CreditCard, title: "Pay securely", text: "Check out with cards or mobile banking through SSLCommerz." },
@@ -80,7 +80,7 @@ export default async function AboutPage() {
     productTotal !== null && { value: productTotal.toLocaleString("en-US"), label: "Products on sale" },
     list.length > 0 && { value: String(list.length), label: "Categories" },
     { value: "90%", label: "Of each sale goes to the creator" },
-    { value: "৳", label: "Prices and payments in Taka" },
+    { value: "$", label: "Prices in US dollars" },
   ].filter(Boolean) as { value: string; label: string }[];
 
   return (

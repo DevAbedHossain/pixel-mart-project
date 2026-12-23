@@ -25,7 +25,7 @@ export function FilterPanel({ categories, idPrefix }: { categories: Category[]; 
         />
       </FilterGroup>
 
-      <FilterGroup title="Price (৳)">
+      <FilterGroup title="Price ($)">
         {/* Keyed by the URL values, so the inputs reset when the filter is cleared elsewhere. */}
         <PriceForm key={`${params.minPrice}-${params.maxPrice}`} idPrefix={idPrefix} />
       </FilterGroup>
@@ -148,7 +148,7 @@ function PriceForm({ idPrefix }: { idPrefix: string }) {
       <div className="flex items-center gap-2">
         <div className="flex-1">
           <Label htmlFor={`${idPrefix}-min`} className="sr-only">
-            Minimum price in taka
+            Minimum price in US dollars
           </Label>
           <Input
             id={`${idPrefix}-min`}
@@ -168,7 +168,7 @@ function PriceForm({ idPrefix }: { idPrefix: string }) {
         </span>
         <div className="flex-1">
           <Label htmlFor={`${idPrefix}-max`} className="sr-only">
-            Maximum price in taka
+            Maximum price in US dollars
           </Label>
           <Input
             id={`${idPrefix}-max`}

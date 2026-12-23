@@ -18,7 +18,7 @@ export default async function RegisterPage({ searchParams }: PageProps<"/registe
       aside={{
         heading: "Everything you buy stays in your library.",
         points: [
-          "Pay securely in Taka through SSLCommerz",
+          "Pay securely in US dollars through SSLCommerz",
           "Download your files right after checkout",
           "Want to sell? Apply from your account once you've signed up",
         ],

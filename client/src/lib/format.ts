@@ -1,10 +1,12 @@
 import type { Money } from "./api";
 
-const taka = new Intl.NumberFormat("en-US", { maximumFractionDigits: 2 });
+const usd = new Intl.NumberFormat("en-US", { style: "currency", currency: "USD" });
+const usdWhole = new Intl.NumberFormat("en-US", { style: "currency", currency: "USD", maximumFractionDigits: 0 });
 
-/** Paisa → "৳1,990". */
+/** Cents → "$39" or "$39.50". */
 export function formatPrice(money: Money): string {
-  return `৳${taka.format(money.amount / 100)}`;
+  const dollars = money.amount / 100;
+  return (money.amount % 100 === 0 ? usdWhole : usd).format(dollars);
 }
 
 /** The price the buyer pays (discount price when set). */

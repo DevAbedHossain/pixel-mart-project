@@ -1,6 +1,7 @@
 import type { ObjectId } from "mongodb";
 import { db } from "../../config/db.ts";
 import type { Money } from "../catalog/catalog.model.ts";
+import type { CartItemView, CartSummary } from "../cart/cart.model.ts";
 
 /* ---------- Database document ---------- */
 
@@ -36,6 +37,11 @@ export interface Order {
     _id: ObjectId;
     buyerId: string;
     items: OrderItem[];
+    /** Sum of regular prices. */
+    subtotal: Money;
+    /** Sum of the discounts applied (subtotal − total). */
+    discount: Money;
+    /** What the buyer pays; the amount sent to SSLCommerz. */
     total: Money;
     status: OrderStatus;
     /** Client-generated UUID; unique per buyer (E-06). */
@@ -59,15 +65,43 @@ export async function createOrderIndexes(): Promise<void> {
 
 /* ---------- Service result (ERROR_HANDLING.md) ---------- */
 
-export interface ServiceError {
-    status: number;
+export interface FieldIssue {
+    field: string;
     code: string;
     message: string;
 }
 
+export interface ServiceError {
+    status: number;
+    code: string;
+    message: string;
+    details?: FieldIssue[];
+}
+
 export type ServiceResult<T> = { ok: true; data: T } | ({ ok: false } & ServiceError);
 
+/* ---------- Requests ---------- */
+
+/** Billing details for SSLCommerz. Passed to the gateway only, never stored. */
+export interface BillingDetails {
+    name: string;
+    phone: string;
+    address: string;
+    city: string;
+    postcode: string;
+    country: string;
+}
+
 /* ---------- Responses (REQUEST_RESPONSE_CONTRACTS.md, EP-18 / EP-20) ---------- */
+
+/** GET /payments/preview — what the checkout page shows before payment. */
+export interface CheckoutPreview {
+    /** "cart" = every cart item; "direct" = the products named in the query (Buy now). */
+    source: "cart" | "direct";
+    items: CartItemView[];
+    summary: CartSummary;
+    gateway: { provider: "sslcommerz"; available: boolean; sandbox: boolean };
+}
 
 export interface CheckoutResponse {
     order: { id: string; status: OrderStatus; total: Money };
@@ -77,7 +111,9 @@ export interface CheckoutResponse {
 export interface OrderView {
     id: string;
     status: OrderStatus;
-    items: { productId: string; title: string; price: Money }[];
+    items: { productId: string; slug: string | null; thumbnail: string | null; title: string; price: Money }[];
+    subtotal: Money;
+    discount: Money;
     total: Money;
     paidAt: Date | null;
     createdAt: Date;
