@@ -8,3 +8,4 @@ export const adminRouter = Router();
 adminRouter.use(verifyToken, verifyAdmin);
 
 adminRouter.get("/overview", adminController.getOverview);
+adminRouter.get("/profile", adminController.getProfile);

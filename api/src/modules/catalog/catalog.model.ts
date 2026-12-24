@@ -50,6 +50,9 @@ export interface Product {
     status: ProductStatus;
     /** Required when an admin rejects; shown to the seller. */
     rejectionReason: string | null;
+    /** The admin who last approved, rejected or archived it, and when. Kept when the product goes back to pending. */
+    reviewedBy: string | null;
+    reviewedAt: Date | null;
     /** Paid sales count, kept up to date by checkout (best-selling sort, trending). */
     totalSales: number;
     /** Kept up to date by reviews. */

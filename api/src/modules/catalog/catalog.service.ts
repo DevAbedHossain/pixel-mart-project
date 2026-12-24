@@ -748,6 +748,8 @@ async function createProduct(body: unknown, seller: AuthUser): Promise<ServiceRe
         tags: input.tags,
         status: "pending",
         rejectionReason: null,
+        reviewedBy: null,
+        reviewedAt: null,
         totalSales: 0,
         rating: { average: 0, count: 0 },
         deletedAt: null,
@@ -976,9 +978,18 @@ async function moderateProduct(id: string, body: unknown, admin: AuthUser): Prom
     }
 
     // The status in the filter makes a concurrent moderation fail instead of overwriting.
+    const now = new Date();
     const updated = await productCollection.findOneAndUpdate(
         { _id: product._id, status: product.status, deletedAt: null },
-        { $set: { status: next, rejectionReason: next === "rejected" ? reason : null, updatedAt: new Date() } },
+        {
+            $set: {
+                status: next,
+                rejectionReason: next === "rejected" ? reason : null,
+                reviewedBy: admin.userId,
+                reviewedAt: now,
+                updatedAt: now,
+            },
+        },
         { returnDocument: "after" }
     );
     if (updated === null) return fail(409, "CONFLICT", "This product was changed by someone else. Reload and try again.");

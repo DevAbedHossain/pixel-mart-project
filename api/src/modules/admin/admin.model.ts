@@ -74,3 +74,40 @@ export interface AdminOverview {
     /** Oldest first: the ones waiting longest. */
     queue: { products: PendingProduct[]; applications: PendingApplication[] };
 }
+
+/* ---------- Profile ---------- */
+
+export type ProductDecision = "approved" | "rejected" | "archived";
+export type ApplicationDecision = "approved" | "rejected";
+
+/** One decision this admin made, newest first. */
+export type ActivityItem =
+    | { kind: "product"; id: string; title: string; subtitle: string; decision: ProductDecision; at: Date }
+    | { kind: "application"; id: string; title: string; subtitle: string; decision: ApplicationDecision; at: Date };
+
+/** GET /api/v1/admin/profile — the signed-in admin's account and moderation record. */
+export interface AdminProfile {
+    account: {
+        id: string;
+        name: string;
+        email: string;
+        image: string | null;
+        phone: string | null;
+        bio: string | null;
+        role: "admin";
+        status: "active" | "blocked";
+        createdAt: Date;
+    };
+    activity: {
+        /** Products whose latest decision is this admin's. */
+        products: { reviewed: number; approved: number; rejected: number; archived: number };
+        applications: { reviewed: number; approved: number; rejected: number };
+        lastActiveAt: Date | null;
+    };
+    /** Last 10 decisions, products and applications together. */
+    recent: ActivityItem[];
+    /** Work still waiting for any admin. */
+    waiting: { products: number; applications: number };
+    /** Every admin account, so this one can see who else moderates. */
+    team: { id: string; name: string; image: string | null; joinedAt: Date }[];
+}

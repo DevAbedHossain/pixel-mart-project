@@ -4,12 +4,25 @@ import { orderCollection, type OrderStatus } from "../payment/payment.model.ts";
 import { COMMISSION_RATE } from "../payment/payment.service.ts";
 import { monthKey, monthStart, TIME_ZONE } from "../sales/sales.service.ts";
 import { userCollection } from "../seller/seller.model.ts";
-import type { AdminOverview, CategoryShare, RegistrationMonth, RevenueMonth, ServiceResult } from "./admin.model.ts";
+import { ObjectId } from "mongodb";
+import type { AuthUser } from "../identity/auth.guard.ts";
+import type {
+    ActivityItem,
+    AdminOverview,
+    AdminProfile,
+    ApplicationDecision,
+    CategoryShare,
+    ProductDecision,
+    RegistrationMonth,
+    RevenueMonth,
+    ServiceResult,
+} from "./admin.model.ts";
 
 /* ---------- Rules ---------- */
 
 const CHART_MONTHS = 12;
 const QUEUE_SIZE = 5;
+const RECENT_SIZE = 10;
 const CURRENCY = "USD";
 
 const money = (amount: number): Money => ({ amount, currency: CURRENCY });
@@ -197,4 +210,112 @@ async function getOverview(): Promise<ServiceResult<AdminOverview>> {
     };
 }
 
-export default { getOverview };
+/* ---------- Profile ---------- */
+
+const PRODUCT_DECISIONS: ProductDecision[] = ["approved", "rejected", "archived"];
+const APPLICATION_DECISIONS: ApplicationDecision[] = ["approved", "rejected"];
+
+/**
+ * GET /api/v1/admin/profile — the signed-in admin's account plus the decisions they made.
+ * Editing the profile uses Better Auth's /api/auth/update-user, like every other role; role,
+ * status and email can't be changed there.
+ */
+async function getProfile(admin: AuthUser): Promise<ServiceResult<AdminProfile>> {
+    if (!ObjectId.isValid(admin.userId)) return { ok: false, status: 404, code: "NOT_FOUND", message: "Account not found." };
+    const _id = new ObjectId(admin.userId);
+    const mine = { reviewedBy: admin.userId, status: { $in: PRODUCT_DECISIONS }, deletedAt: null };
+    const myApplications = { "sellerApplication.reviewedBy": admin.userId, "sellerApplication.status": { $in: APPLICATION_DECISIONS } };
+
+    const [user, productRows, applicationRows, recentProducts, recentApplications, waitingProducts, waitingApplications, admins] = await Promise.all([
+        userCollection.findOne({ _id }),
+        productCollection
+            .aggregate<{ _id: ProductDecision; count: number }>([{ $match: mine }, { $group: { _id: "$status", count: { $sum: 1 } } }])
+            .toArray(),
+        userCollection
+            .aggregate<{ _id: ApplicationDecision; count: number }>([
+                { $match: myApplications },
+                { $group: { _id: "$sellerApplication.status", count: { $sum: 1 } } },
+            ])
+            .toArray(),
+        productCollection
+            .find(mine, { projection: { name: 1, sellerName: 1, status: 1, reviewedAt: 1 } })
+            .sort({ reviewedAt: -1 })
+            .limit(RECENT_SIZE)
+            .toArray(),
+        userCollection
+            .find(myApplications, { projection: { name: 1, "sellerApplication.storeName": 1, "sellerApplication.status": 1, "sellerApplication.reviewedAt": 1 } })
+            .sort({ "sellerApplication.reviewedAt": -1 })
+            .limit(RECENT_SIZE)
+            .toArray(),
+        productCollection.countDocuments({ status: "pending", deletedAt: null }),
+        userCollection.countDocuments({ "sellerApplication.status": "pending" }),
+        userCollection.find({ role: "admin" }, { projection: { name: 1, image: 1, createdAt: 1 } }).sort({ createdAt: 1 }).toArray(),
+    ]);
+
+    if (user === null) return { ok: false, status: 404, code: "NOT_FOUND", message: "Account not found." };
+    const extra = user as typeof user & { phone?: string | null; bio?: string | null };
+
+    const productCount = Object.fromEntries(productRows.map((row) => [row._id, row.count])) as Partial<Record<ProductDecision, number>>;
+    const applicationCount = Object.fromEntries(applicationRows.map((row) => [row._id, row.count])) as Partial<Record<ApplicationDecision, number>>;
+
+    const recent: ActivityItem[] = [
+        ...recentProducts.map(
+            (product): ActivityItem => ({
+                kind: "product",
+                id: String(product._id),
+                title: product.name,
+                subtitle: product.sellerName,
+                decision: product.status as ProductDecision,
+                at: product.reviewedAt ?? product.updatedAt,
+            })
+        ),
+        ...recentApplications.map(
+            (applicant): ActivityItem => ({
+                kind: "application",
+                id: String(applicant._id),
+                title: applicant.sellerApplication?.storeName ?? applicant.name,
+                subtitle: applicant.name,
+                decision: applicant.sellerApplication?.status as ApplicationDecision,
+                at: applicant.sellerApplication?.reviewedAt ?? applicant.updatedAt,
+            })
+        ),
+    ]
+        .sort((a, b) => b.at.getTime() - a.at.getTime())
+        .slice(0, RECENT_SIZE);
+
+    return {
+        ok: true,
+        data: {
+            account: {
+                id: String(user._id),
+                name: user.name,
+                email: user.email,
+                image: user.image ?? null,
+                phone: extra.phone ?? null,
+                bio: extra.bio ?? null,
+                role: "admin",
+                status: user.status,
+                createdAt: user.createdAt,
+            },
+            activity: {
+                products: {
+                    reviewed: productRows.reduce((sum, row) => sum + row.count, 0),
+                    approved: productCount.approved ?? 0,
+                    rejected: productCount.rejected ?? 0,
+                    archived: productCount.archived ?? 0,
+                },
+                applications: {
+                    reviewed: applicationRows.reduce((sum, row) => sum + row.count, 0),
+                    approved: applicationCount.approved ?? 0,
+                    rejected: applicationCount.rejected ?? 0,
+                },
+                lastActiveAt: recent[0]?.at ?? null,
+            },
+            recent,
+            waiting: { products: waitingProducts, applications: waitingApplications },
+            team: admins.map((member) => ({ id: String(member._id), name: member.name, image: member.image ?? null, joinedAt: member.createdAt })),
+        },
+    };
+}
+
+export default { getOverview, getProfile };

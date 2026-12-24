@@ -358,6 +358,8 @@ if (categories.size === 0) throw new Error("No categories. Run `npm run seed:cat
 
 const ids = new Map<string, string>();
 for (const user of USERS) ids.set(user.key, await ensureUser(user));
+// Applications were decided by the demo admin, whose id is only known once every account exists.
+await users.updateMany({ "sellerApplication.reviewedBy": "seed" }, { $set: { "sellerApplication.reviewedBy": ids.get("admin")! } });
 
 // Sign-up opens a session; demo accounts start signed out.
 const demoUserIds = [...ids.values()];
@@ -404,6 +406,9 @@ const products: Product[] = PRODUCTS.map((p) => {
         tags: p.tags,
         status: p.status ?? "approved",
         rejectionReason: p.rejectionReason ?? null,
+        // Every decided product was reviewed by the demo admin a day after it was listed.
+        reviewedBy: (p.status ?? "approved") === "pending" ? null : ids.get("admin")!,
+        reviewedAt: (p.status ?? "approved") === "pending" ? null : new Date(created.getTime() + DAY),
         totalSales: 0,
         rating: { average: 0, count: 0 },
         deletedAt: null,
