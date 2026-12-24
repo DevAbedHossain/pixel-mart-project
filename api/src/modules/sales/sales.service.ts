@@ -21,7 +21,7 @@ const BEST_SELLERS = 5;
 const CHART_MONTHS = 12;
 const CURRENCY = "USD";
 /** Months are counted in Bangladesh time, like every date the site shows. No DST, so a fixed offset is exact. */
-const TIME_ZONE = "Asia/Dhaka";
+export const TIME_ZONE = "Asia/Dhaka";
 const ZONE_OFFSET_MS = 6 * 60 * 60 * 1000;
 
 const fail = (status: number, code: string, message: string, details?: FieldIssue[]): ServiceResult<never> => ({
@@ -76,13 +76,13 @@ function soldItems(sellerId: string, productId?: ObjectId): Document[] {
 }
 
 /** "YYYY-MM" for a date, in Bangladesh time. */
-function monthKey(date: Date): string {
+export function monthKey(date: Date): string {
     const local = new Date(date.getTime() + ZONE_OFFSET_MS);
     return `${local.getUTCFullYear()}-${String(local.getUTCMonth() + 1).padStart(2, "0")}`;
 }
 
 /** Start of the month `back` months before the current one, in Bangladesh time. */
-function monthStart(back: number, now = new Date()): Date {
+export function monthStart(back: number, now = new Date()): Date {
     const local = new Date(now.getTime() + ZONE_OFFSET_MS);
     return new Date(Date.UTC(local.getUTCFullYear(), local.getUTCMonth() - back, 1) - ZONE_OFFSET_MS);
 }

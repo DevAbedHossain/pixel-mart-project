@@ -3,7 +3,7 @@
 import { Bar, BarChart, CartesianGrid, XAxis, YAxis } from "recharts";
 import { Archive, CheckCircle2, Clock, XCircle } from "lucide-react";
 import { ChartContainer, ChartTooltip, ChartTooltipContent, type ChartConfig } from "@/components/ui/chart";
-import { monthLabel, type MonthPoint, type ProductStatus } from "@/lib/seller-api";
+import { monthLabel, type ProductStatus } from "@/lib/seller-api";
 import { cn } from "@/lib/utils";
 
 /* ---------- Product status ---------- */
@@ -128,15 +128,17 @@ export function Panel({
  * so no legend: the panel title says what is plotted. Hover shows the exact value,
  * and the same numbers are available as a table.
  */
-export function MonthlyChart({
+export function MonthlyChart<T extends { month: string }>({
   data,
   value,
   label,
   format,
   axisFormat = format,
+  emptyText = "No sales in the last 12 months yet.",
 }: {
-  data: MonthPoint[];
-  value: (point: MonthPoint) => number;
+  data: T[];
+  value: (point: T) => number;
+  emptyText?: string;
   label: string;
   format: (value: number) => string;
   axisFormat?: (value: number) => string;
@@ -155,7 +157,7 @@ export function MonthlyChart({
     <div className="px-3 pt-4 pb-2 sm:px-5">
       {empty ? (
         <div className="grid h-56 place-items-center rounded-xl border border-dashed text-sm text-muted-foreground sm:h-64">
-          No sales in the last 12 months yet.
+          {emptyText}
         </div>
       ) : (
         <ChartContainer config={config} className="aspect-auto h-56 w-full sm:h-64">

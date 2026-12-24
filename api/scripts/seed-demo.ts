@@ -41,37 +41,39 @@ interface DemoUser {
     phone?: string;
     /** Embedded seller application (approved for sellers; pending/rejected demo buyers). */
     application?: { storeName: string; storeDescription: string; categories: string[]; status: "pending" | "approved" | "rejected"; reason?: string; daysAgo: number };
+    /** Sign-up date; before the account's application and first order. Spread out for the registration chart. */
+    joinedDaysAgo: number;
 }
 
 const avatar = (n: number) => `https://i.pravatar.cc/300?img=${n}`;
 
 const USERS: DemoUser[] = [
-    { key: "admin", name: "PixelMart Admin", email: "admin@pixelmart.test", password: "Admin123", role: "admin", image: avatar(12) },
+    { key: "admin", name: "PixelMart Admin", email: "admin@pixelmart.test", password: "Admin123", role: "admin", image: avatar(12), joinedDaysAgo: 365 },
 
-    { key: "nusrat", name: "Nusrat Designs", email: "nusrat@pixelmart.test", password: "Seller123", role: "seller", image: avatar(47),
+    { key: "nusrat", name: "Nusrat Designs", email: "nusrat@pixelmart.test", password: "Seller123", role: "seller", image: avatar(47), joinedDaysAgo: 300,
       bio: "Product designer making clean UI kits and website templates for startups.", phone: "+8801711000001",
       application: { storeName: "Nusrat Designs", storeDescription: "Clean, modern UI kits and website templates for startups and SaaS teams.", categories: ["ui-kits", "website-templates"], status: "approved", daysAgo: 260 } },
-    { key: "codecraft", name: "CodeCraft BD", email: "codecraft@pixelmart.test", password: "Seller123", role: "seller", image: avatar(53),
+    { key: "codecraft", name: "CodeCraft BD", email: "codecraft@pixelmart.test", password: "Seller123", role: "seller", image: avatar(53), joinedDaysAgo: 290,
       bio: "Full-stack developers shipping production-ready starters and source code.", phone: "+8801711000002",
       application: { storeName: "CodeCraft BD", storeDescription: "Production-ready MERN, Next.js and Express starters with clear documentation.", categories: ["source-code", "website-templates"], status: "approved", daysAgo: 255 } },
-    { key: "pulse", name: "Pixel Pulse Studio", email: "pulse@pixelmart.test", password: "Seller123", role: "seller", image: avatar(32),
+    { key: "pulse", name: "Pixel Pulse Studio", email: "pulse@pixelmart.test", password: "Seller123", role: "seller", image: avatar(32), joinedDaysAgo: 280,
       bio: "Illustrators and graphic designers. Icons, mockups and illustration packs.", phone: "+8801711000003",
       application: { storeName: "Pixel Pulse Studio", storeDescription: "Icon sets, device mockups and illustration packs made by a small design studio.", categories: ["graphics", "illustrations"], status: "approved", daysAgo: 250 } },
-    { key: "inkwell", name: "Inkwell Press", email: "inkwell@pixelmart.test", password: "Seller123", role: "seller", image: avatar(25),
+    { key: "inkwell", name: "Inkwell Press", email: "inkwell@pixelmart.test", password: "Seller123", role: "seller", image: avatar(25), joinedDaysAgo: 270,
       bio: "Practical e-books and presentation templates for makers and founders.", phone: "+8801711000004",
       application: { storeName: "Inkwell Press", storeDescription: "Practical e-books and pitch-ready presentation templates for founders and freelancers.", categories: ["e-books", "presentation-templates"], status: "approved", daysAgo: 245 } },
 
-    { key: "rahim", name: "Rahim Uddin", email: "rahim@pixelmart.test", password: "Buyer123", role: "buyer", image: avatar(15) },
-    { key: "fatima", name: "Fatima Akter", email: "fatima@pixelmart.test", password: "Buyer123", role: "buyer", image: avatar(44), phone: "+8801811000006",
+    { key: "rahim", name: "Rahim Uddin", email: "rahim@pixelmart.test", password: "Buyer123", role: "buyer", image: avatar(15), joinedDaysAgo: 190 },
+    { key: "fatima", name: "Fatima Akter", email: "fatima@pixelmart.test", password: "Buyer123", role: "buyer", image: avatar(44), joinedDaysAgo: 180, phone: "+8801811000006",
       application: { storeName: "Fatima Fonts", storeDescription: "Hand-lettered display fonts and matching social media templates.", categories: ["graphics"], status: "pending", daysAgo: 2 } },
-    { key: "tanvir", name: "Tanvir Hasan", email: "tanvir@pixelmart.test", password: "Buyer123", role: "buyer", image: avatar(59), phone: "+8801811000007",
+    { key: "tanvir", name: "Tanvir Hasan", email: "tanvir@pixelmart.test", password: "Buyer123", role: "buyer", image: avatar(59), joinedDaysAgo: 160, phone: "+8801811000007",
       application: { storeName: "Tanvir Templates", storeDescription: "WordPress themes for small businesses and personal blogs.", categories: ["website-templates"], status: "rejected",
         reason: "Please add a portfolio link so we can review samples of your work.", daysAgo: 6 } },
-    { key: "sadia", name: "Sadia Islam", email: "sadia@pixelmart.test", password: "Buyer123", role: "buyer", image: avatar(36) },
-    { key: "arif", name: "Arif Chowdhury", email: "arif@pixelmart.test", password: "Buyer123", role: "buyer", image: avatar(68) },
-    { key: "nabil", name: "Nabil Ahmed", email: "nabil@pixelmart.test", password: "Buyer123", role: "buyer", image: avatar(11) },
-    { key: "mitu", name: "Mitu Das", email: "mitu@pixelmart.test", password: "Buyer123", role: "buyer", image: avatar(45) },
-    { key: "karim", name: "Karim Hossain", email: "karim@pixelmart.test", password: "Buyer123", role: "buyer", image: avatar(52) },
+    { key: "sadia", name: "Sadia Islam", email: "sadia@pixelmart.test", password: "Buyer123", role: "buyer", image: avatar(36), joinedDaysAgo: 20 },
+    { key: "arif", name: "Arif Chowdhury", email: "arif@pixelmart.test", password: "Buyer123", role: "buyer", image: avatar(68), joinedDaysAgo: 120 },
+    { key: "nabil", name: "Nabil Ahmed", email: "nabil@pixelmart.test", password: "Buyer123", role: "buyer", image: avatar(11), joinedDaysAgo: 230 },
+    { key: "mitu", name: "Mitu Das", email: "mitu@pixelmart.test", password: "Buyer123", role: "buyer", image: avatar(45), joinedDaysAgo: 215 },
+    { key: "karim", name: "Karim Hossain", email: "karim@pixelmart.test", password: "Buyer123", role: "buyer", image: avatar(52), joinedDaysAgo: 200 },
 ];
 
 /* ---------- Products ---------- */
@@ -339,7 +341,7 @@ async function ensureUser(user: DemoUser): Promise<string> {
                 phone: user.phone ?? null,
                 sellerApplication,
                 // A believable join date: before the account's application, products and orders.
-                createdAt: new Date(Date.now() - (user.role === "admin" ? 365 : Math.max(app?.daysAgo ?? 0, 240) + 30) * DAY),
+                createdAt: new Date(Date.now() - user.joinedDaysAgo * DAY),
                 // Products are recreated with new ids on every run, so old cart lines would be dead.
                 cart: [],
             },

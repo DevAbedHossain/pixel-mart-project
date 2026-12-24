@@ -8,6 +8,7 @@ import { cartRouter } from '../modules/cart/cart.route.ts';
 import { reviewRouter } from '../modules/review/review.route.ts';
 import { purchaseRouter } from '../modules/purchase/purchase.route.ts';
 import { salesRouter } from '../modules/sales/sales.route.ts';
+import { adminRouter } from '../modules/admin/admin.route.ts';
 
 const router = Router();
 
@@ -37,5 +38,6 @@ router.use('/cart', cartRouter);
 router.use('/reviews', reviewRouter);
 router.use('/purchases', purchaseRouter);
 router.use('/sales', salesRouter);
+router.use('/admin', adminRouter);
 
 export default router;
