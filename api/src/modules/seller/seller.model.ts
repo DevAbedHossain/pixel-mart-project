@@ -104,5 +104,15 @@ export interface ApplicantView {
     image: string | null;
     role: "buyer" | "seller" | "admin";
     accountStatus: "active" | "blocked";
+    joinedAt: Date;
     application: ApplicationView;
+    /** Names of the categories in application.categories (inactive ones included). */
+    categoryNames: string[];
+    /** The admin who approved or rejected it. */
+    reviewedBy: { id: string; name: string } | null;
+}
+
+/** GET /seller-applications (admin): one page plus a count per status for the filter tabs. */
+export interface ApplicationsPage extends Paged<ApplicantView> {
+    counts: { all: number; pending: number; approved: number; rejected: number };
 }

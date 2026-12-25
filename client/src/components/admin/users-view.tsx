@@ -1,7 +1,6 @@
 "use client";
 
 import Link from "next/link";
-import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 import {
   Ban,
@@ -11,14 +10,12 @@ import {
   Mail,
   MoreHorizontal,
   Phone,
-  Search,
   ShieldCheck,
   ShoppingBag,
   Store,
   UserCog,
   UserRoundCheck,
   Users,
-  X,
 } from "lucide-react";
 import { toast } from "sonner";
 import {
@@ -31,7 +28,6 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
-import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import {
@@ -41,9 +37,9 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
-import { Input } from "@/components/ui/input";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
+import { Fact, FilterTabs, ListSkeleton, ResultsLine, SearchBox, UserAvatar } from "@/components/admin/list-parts";
 import { EmptyCard, ErrorCard, Pager } from "@/components/purchases/purchases-view";
 import {
   changeUserRole,
@@ -60,7 +56,7 @@ import {
 } from "@/lib/admin-api";
 import { authClient } from "@/lib/auth-client";
 import type { PageMeta } from "@/lib/client-api";
-import { formatDate, formatPrice, initials, timeAgo } from "@/lib/format";
+import { formatDate, formatPrice, timeAgo } from "@/lib/format";
 import { cn } from "@/lib/utils";
 
 type Load = { state: "loading" } | { state: "ready"; data: UsersData; meta: PageMeta } | { state: "error"; message: string };
@@ -119,49 +115,29 @@ export function UsersView({ query }: { query: UsersQuery }) {
   return (
     <div className="space-y-5">
       <div className="flex flex-col gap-4 xl:flex-row xl:items-center xl:justify-between">
-        <nav aria-label="Filter users" className="-mx-1 flex gap-1 overflow-x-auto px-1 pb-1">
-          {TABS.map((tab) => {
-            const active = query.role === tab.role && (query.status === "blocked") === (tab.status === "blocked");
-            return (
-              <Link
-                key={tab.label}
-                href={hrefFor({ search: query.search, role: tab.role, status: tab.status, page: 1 })}
-                aria-current={active ? "page" : undefined}
-                className={cn(
-                  "inline-flex shrink-0 items-center gap-1.5 rounded-full border px-3.5 py-1.5 text-sm font-medium transition-colors",
-                  active ? "border-primary bg-primary text-primary-foreground" : "bg-card hover:bg-muted",
-                )}
-              >
-                {tab.label}
-                {counts && (
-                  <span className={cn("text-xs tabular-nums", active ? "text-primary-foreground/80" : "text-muted-foreground")}>
-                    {counts[tab.count]}
-                  </span>
-                )}
-              </Link>
-            );
-          })}
-        </nav>
-        <SearchBox query={query} />
+        <FilterTabs
+          label="Filter users"
+          tabs={TABS.map((tab) => ({
+            label: tab.label,
+            href: hrefFor({ search: query.search, role: tab.role, status: tab.status, page: 1 }),
+            active: query.role === tab.role && (query.status === "blocked") === (tab.status === "blocked"),
+            count: counts?.[tab.count],
+          }))}
+        />
+        <SearchBox
+          id="user-search"
+          label="Search users by name or email"
+          placeholder="Search name or email"
+          value={query.search}
+          hrefFor={(search) => hrefFor({ ...query, search, page: 1 })}
+        />
       </div>
 
       {load.state === "ready" && filtered && (
-        <p className="text-sm text-muted-foreground" aria-live="polite">
-          {load.meta.total === 1 ? "1 account" : `${load.meta.total} accounts`}
-          {query.search && (
-            <>
-              {" "}
-              matching <span className="font-medium text-foreground">&ldquo;{query.search}&rdquo;</span>
-            </>
-          )}
-          .{" "}
-          <Link href={BASE} className="font-medium text-primary hover:underline">
-            Clear filters
-          </Link>
-        </p>
+        <ResultsLine total={load.meta.total} noun={["account", "accounts"]} search={query.search} clearHref={BASE} />
       )}
 
-      {load.state === "loading" && <ListSkeleton />}
+      {load.state === "loading" && <ListSkeleton label="Loading users" />}
       {load.state === "error" && <ErrorCard message={load.message} onRetry={reload} />}
       {load.state === "ready" &&
         (load.data.items.length === 0 ? (
@@ -267,59 +243,7 @@ export function UsersView({ query }: { query: UsersQuery }) {
   );
 }
 
-/* ---------- Search ---------- */
-
-function SearchBox({ query }: { query: UsersQuery }) {
-  const router = useRouter();
-  const [text, setText] = useState(query.search ?? "");
-
-  function submit(event: React.FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    router.push(hrefFor({ ...query, search: text.trim() || undefined, page: 1 }));
-  }
-
-  return (
-    <form role="search" onSubmit={submit} className="relative w-full xl:w-80">
-      <label htmlFor="user-search" className="sr-only">
-        Search users by name or email
-      </label>
-      <Search className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-muted-foreground" aria-hidden />
-      <Input
-        id="user-search"
-        type="search"
-        value={text}
-        onChange={(event) => setText(event.target.value)}
-        placeholder="Search name or email"
-        maxLength={100}
-        className="h-10 bg-card pr-9 pl-9"
-      />
-      {text && (
-        <button
-          type="button"
-          onClick={() => {
-            setText("");
-            if (query.search) router.push(hrefFor({ ...query, search: undefined, page: 1 }));
-          }}
-          className="absolute top-1/2 right-2 grid size-6 -translate-y-1/2 place-items-center rounded text-muted-foreground hover:text-foreground"
-          aria-label="Clear search"
-        >
-          <X className="size-4" aria-hidden />
-        </button>
-      )}
-    </form>
-  );
-}
-
 /* ---------- Row pieces ---------- */
-
-function UserAvatar({ user, large }: { user: Pick<UserRow, "name" | "image">; large?: boolean }) {
-  return (
-    <Avatar className={cn("shrink-0 border", large ? "size-11" : "size-9")}>
-      {user.image && <AvatarImage src={user.image} alt="" className="object-cover" />}
-      <AvatarFallback className="text-xs">{initials(user.name)}</AvatarFallback>
-    </Avatar>
-  );
-}
 
 const ROLE_STYLE: Record<UserRole, string> = {
   buyer: "bg-muted text-foreground",
@@ -542,18 +466,6 @@ function DetailsFacts({ user }: { user: UserDetails }) {
   );
 }
 
-function Fact({ icon: Icon, label, value, muted }: { icon: React.ElementType; label: string; value: string; muted?: boolean }) {
-  return (
-    <div className="flex items-center gap-3">
-      <Icon className="size-4 shrink-0 text-muted-foreground" aria-hidden />
-      <dt className="text-muted-foreground">{label}</dt>
-      <dd className={cn("ml-auto min-w-0 truncate text-right", muted ? "text-muted-foreground" : "font-medium")} title={value}>
-        {value}
-      </dd>
-    </div>
-  );
-}
-
 function Count({ label, value }: { label: string; value: string }) {
   return (
     <div className="flex justify-between gap-3">
@@ -701,15 +613,5 @@ function BlockDialog({
         </AlertDialogFooter>
       </AlertDialogContent>
     </AlertDialog>
-  );
-}
-
-function ListSkeleton() {
-  return (
-    <div className="space-y-3" aria-busy="true" aria-label="Loading users">
-      {Array.from({ length: 6 }, (_, i) => (
-        <Skeleton key={i} className="h-16 rounded-xl" />
-      ))}
-    </div>
   );
 }

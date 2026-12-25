@@ -558,12 +558,19 @@ async function changeRole(id: string, body: unknown, admin: AuthUser): Promise<S
         return fail(409, "LAST_ADMIN", "This is the only active admin. Make someone else an admin first.");
     }
 
+    // A buyer made a seller here has their pending application approved too, so it doesn't stay open.
+    const now = new Date();
+    const closesApplication = role === "seller" && user.sellerApplication?.status === "pending";
+    const set: Record<string, unknown> = {
+        role,
+        updatedAt: now,
+        ...(closesApplication
+            ? { "sellerApplication.status": "approved", "sellerApplication.reviewedAt": now, "sellerApplication.reviewedBy": admin.userId }
+            : {}),
+    };
+
     // The role in the filter makes two admins changing the same account at once fail instead of overwriting.
-    const updated = await userCollection.findOneAndUpdate(
-        { _id, role: user.role },
-        { $set: { role, updatedAt: new Date() } },
-        { returnDocument: "after" }
-    );
+    const updated = await userCollection.findOneAndUpdate({ _id, role: user.role }, { $set: set }, { returnDocument: "after" });
     if (updated === null) return fail(409, "CONFLICT", "This account was changed by someone else. Reload and try again.");
     return { ok: true, data: toRow(updated) };
 }

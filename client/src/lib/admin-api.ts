@@ -131,3 +131,54 @@ export const changeUserRole = (id: string, role: UserRole) =>
 
 export const changeUserStatus = (id: string, status: AccountStatus) =>
   apiFetch<UserRow>(`/admin/users/${encodeURIComponent(id)}/status`, { method: "PATCH", body: JSON.stringify({ status }) });
+
+/* ---------- Seller applications ---------- */
+
+export type ApplicationStatus = "pending" | "approved" | "rejected";
+
+export interface Applicant {
+  userId: string;
+  name: string;
+  email: string;
+  image: string | null;
+  role: UserRole;
+  accountStatus: AccountStatus;
+  joinedAt: string;
+  application: {
+    storeName: string;
+    storeDescription: string;
+    phone: string;
+    portfolioUrl: string | null;
+    categories: string[];
+    status: ApplicationStatus;
+    rejectionReason: string | null;
+    submittedAt: string;
+    reviewedAt: string | null;
+  };
+  categoryNames: string[];
+  reviewedBy: { id: string; name: string } | null;
+}
+
+export interface ApplicationsData {
+  items: Applicant[];
+  counts: { all: number; pending: number; approved: number; rejected: number };
+}
+
+/** status "all" lists every application; the page opens on "pending". */
+export interface ApplicationsQuery {
+  search?: string;
+  status: ApplicationStatus | "all";
+  page: number;
+}
+
+export function getApplications(query: ApplicationsQuery) {
+  const params = new URLSearchParams();
+  if (query.status !== "all") params.set("status", query.status);
+  if (query.search) params.set("q", query.search);
+  if (query.page > 1) params.set("page", String(query.page));
+  const text = params.toString();
+  return apiFetch<ApplicationsData>(`/seller-applications${text ? `?${text}` : ""}`);
+}
+
+export const decideApplication = (userId: string, decision: { status: "approved" } | { status: "rejected"; reason: string }) =>
+  apiFetch<Applicant>(`/seller-applications/${encodeURIComponent(userId)}`, { method: "PATCH", body: JSON.stringify(decision) });

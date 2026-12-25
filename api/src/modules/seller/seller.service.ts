@@ -5,10 +5,10 @@ import {
     APPLICATION_STATUSES,
     userCollection,
     type ApplicantView,
+    type ApplicationsPage,
     type ApplicationStatus,
     type ApplicationView,
     type MyApplicationView,
-    type Paged,
     type SellerApplication,
     type ServiceResult,
     type UserWithApplication,
@@ -69,16 +69,38 @@ function toApplicationView(app: SellerApplication): ApplicationView {
     };
 }
 
-function toApplicantView(user: UserWithApplication): ApplicantView {
-    return {
-        userId: String(user._id),
-        name: user.name,
-        email: user.email,
-        image: user.image ?? null,
-        role: user.role,
-        accountStatus: user.status,
-        application: toApplicationView(user.sellerApplication!),
-    };
+const APPLICANT_PROJECTION = { name: 1, email: 1, image: 1, role: 1, status: 1, createdAt: 1, sellerApplication: 1 } as const;
+
+/** Admin rows: the applicant, their application, category names and the reviewing admin's name. */
+async function toApplicantViews(users: UserWithApplication[]): Promise<ApplicantView[]> {
+    const slugs = [...new Set(users.flatMap((user) => user.sellerApplication?.categories ?? []))];
+    const reviewerIds = [...new Set(users.map((user) => user.sellerApplication?.reviewedBy).filter((id): id is string => Boolean(id)))]
+        .map(parseId)
+        .filter((id): id is ObjectId => id !== null);
+
+    const [categories, reviewers] = await Promise.all([
+        slugs.length ? categoryCollection.find({ slug: { $in: slugs } }, { projection: { slug: 1, name: 1 } }).toArray() : [],
+        reviewerIds.length ? userCollection.find({ _id: { $in: reviewerIds } }, { projection: { name: 1 } }).toArray() : [],
+    ]);
+    const categoryName = new Map(categories.map((category) => [category.slug, category.name]));
+    const reviewerName = new Map(reviewers.map((reviewer) => [String(reviewer._id), reviewer.name]));
+
+    return users.map((user) => {
+        const app = user.sellerApplication!;
+        const reviewer = app.reviewedBy ? reviewerName.get(app.reviewedBy) : undefined;
+        return {
+            userId: String(user._id),
+            name: user.name,
+            email: user.email,
+            image: user.image ?? null,
+            role: user.role,
+            accountStatus: user.status,
+            joinedAt: user.createdAt,
+            application: toApplicationView(app),
+            categoryNames: app.categories.map((slug) => categoryName.get(slug) ?? slug),
+            reviewedBy: app.reviewedBy && reviewer ? { id: app.reviewedBy, name: reviewer } : null,
+        };
+    });
 }
 
 /** Buyers may apply when they have no application yet or their last one was rejected. */
@@ -207,7 +229,7 @@ async function apply(body: unknown, user: AuthUser): Promise<ServiceResult<MyApp
 /* ---------- Admin ---------- */
 
 /** GET /api/v1/seller-applications — applicants, newest first, with status filter and search. */
-async function listApplications(rawQuery: Record<string, unknown>): Promise<ServiceResult<Paged<ApplicantView>>> {
+async function listApplications(rawQuery: Record<string, unknown>): Promise<ServiceResult<ApplicationsPage>> {
     const issues: ValidationIssue[] = [];
     for (const key of Object.keys(rawQuery)) {
         if (!["status", "q", "page", "limit"].includes(key)) {
@@ -246,19 +268,36 @@ async function listApplications(rawQuery: Record<string, unknown>): Promise<Serv
         filter.$or = [{ name: pattern }, { email: pattern }, { "sellerApplication.storeName": pattern }];
     }
 
-    const [rows, total] = await Promise.all([
+    // Tab counts follow the search but not the status filter, so every tab shows what it would list.
+    const countFilter: Filter<UserWithApplication> = { sellerApplication: { $type: "object" }, ...(filter.$or ? { $or: filter.$or } : {}) };
+
+    const [rows, total, byStatus] = await Promise.all([
         userCollection
-            .find(filter, { projection: { name: 1, email: 1, image: 1, role: 1, status: 1, sellerApplication: 1 } })
-            .sort({ "sellerApplication.submittedAt": -1, _id: -1 })
+            .find(filter, { projection: APPLICANT_PROJECTION })
+            // Pending applications: oldest first, so the longest wait is reviewed first. Others: newest first.
+            .sort(status === "pending" ? { "sellerApplication.submittedAt": 1, _id: 1 } : { "sellerApplication.submittedAt": -1, _id: -1 })
             .skip((page - 1) * limit)
             .limit(limit)
             .toArray(),
         userCollection.countDocuments(filter),
+        userCollection
+            .aggregate<{ _id: ApplicationStatus; count: number }>([
+                { $match: countFilter },
+                { $group: { _id: "$sellerApplication.status", count: { $sum: 1 } } },
+            ])
+            .toArray(),
     ]);
+
+    const count = (key: ApplicationStatus) => byStatus.find((row) => row._id === key)?.count ?? 0;
+    const counts = { pending: count("pending"), approved: count("approved"), rejected: count("rejected") };
 
     return {
         ok: true,
-        data: { items: rows.map(toApplicantView), meta: { total, page, totalPages: Math.ceil(total / limit), pageSize: limit } },
+        data: {
+            items: await toApplicantViews(rows),
+            meta: { total, page, totalPages: Math.ceil(total / limit), pageSize: limit },
+            counts: { all: counts.pending + counts.approved + counts.rejected, ...counts },
+        },
     };
 }
 
@@ -297,21 +336,28 @@ async function reviewApplication(userId: string, body: unknown, admin: AuthUser)
         ...(decision === "approved" ? { role: "seller" } : {}),
     };
 
-    // Only a pending application of a buyer can be decided; this also stops double approval.
+    // Only a pending application of an active buyer can be decided; this also stops double approval.
     const updated = await userCollection.findOneAndUpdate(
-        { _id, role: "buyer", "sellerApplication.status": "pending" },
+        { _id, role: "buyer", status: { $ne: "blocked" }, "sellerApplication.status": "pending" },
         { $set: set },
-        { returnDocument: "after", projection: { name: 1, email: 1, image: 1, role: 1, status: 1, sellerApplication: 1 } }
+        { returnDocument: "after", projection: APPLICANT_PROJECTION }
     );
 
     if (updated === null) {
-        const exists = await userCollection.findOne({ _id, sellerApplication: { $type: "object" } }, { projection: { _id: 1 } });
-        return exists === null
-            ? fail(404, "NOT_FOUND", "Application not found.")
-            : fail(409, "INVALID_STATUS", "Only pending applications can be approved or rejected.");
+        const current = await userCollection.findOne(
+            { _id, sellerApplication: { $type: "object" } },
+            { projection: { role: 1, status: 1, "sellerApplication.status": 1 } }
+        );
+        if (current === null) return fail(404, "NOT_FOUND", "Application not found.");
+        if (current.sellerApplication?.status !== "pending") {
+            return fail(409, "INVALID_STATUS", "This application was already decided. Reload to see the latest status.");
+        }
+        if (current.status === "blocked") return fail(409, "ACCOUNT_BLOCKED", "This account is blocked. Unblock it before deciding.");
+        return fail(409, "NOT_A_BUYER", "This account is no longer a buyer, so the application can't be decided.");
     }
 
-    return { ok: true, data: toApplicantView(updated) };
+    const [view] = await toApplicantViews([updated]);
+    return { ok: true, data: view! };
 }
 
 export default {
