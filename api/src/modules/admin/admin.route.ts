@@ -18,3 +18,7 @@ adminRouter.patch("/users/:id/status", adminController.changeStatus);
 // Read-only: orders become paid only through verified SSLCommerz payments, never by hand.
 adminRouter.get("/orders", adminController.listOrders);
 adminRouter.get("/orders/:id", adminController.getOrder);
+
+// Read-only: payment records are written by the SSLCommerz callbacks and validation API only.
+adminRouter.get("/payments", adminController.listPayments);
+adminRouter.get("/payments/:id", adminController.getPayment);

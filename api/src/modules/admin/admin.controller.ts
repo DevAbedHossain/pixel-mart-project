@@ -1,7 +1,7 @@
 import type { Request, Response } from "express";
 import type { AuthUser } from "../identity/auth.guard.ts";
 import adminService from "./admin.service.ts";
-import type { OrdersPage, ServiceResult, UsersPage } from "./admin.model.ts";
+import type { OrdersPage, PaymentsPage, ServiceResult, UsersPage } from "./admin.model.ts";
 
 function requestIdOf(res: Response): string {
     return typeof res.locals?.requestId === "string" ? res.locals.requestId : "req_unknown";
@@ -73,4 +73,28 @@ async function getOrder(req: Request, res: Response): Promise<void> {
     sendResult(res, await adminService.getOrder(idOf(req)));
 }
 
-export default { getOverview, getProfile, listUsers, getUser, changeRole, changeStatus, listOrders, getOrder };
+/** GET /api/v1/admin/payments?search=&status=&page= — `meta` sits beside `data`. */
+async function listPayments(req: Request, res: Response): Promise<void> {
+    const result: ServiceResult<PaymentsPage> = await adminService.listPayments(req.query as Record<string, unknown>);
+    if (!result.ok) return sendResult(res, result);
+    const { meta, ...data } = result.data;
+    res.send({ success: true, data, meta });
+}
+
+/** GET /api/v1/admin/payments/:id — validation details for support and auditing. */
+async function getPayment(req: Request, res: Response): Promise<void> {
+    sendResult(res, await adminService.getPayment(idOf(req)));
+}
+
+export default {
+    getOverview,
+    getProfile,
+    listUsers,
+    getUser,
+    changeRole,
+    changeStatus,
+    listOrders,
+    getOrder,
+    listPayments,
+    getPayment,
+};

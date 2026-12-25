@@ -233,6 +233,9 @@ export function AdminOrderDetailsView({ id }: { id: string }) {
                 {order.payment.failureReason && (
                   <p className="rounded-lg bg-destructive/8 p-2.5 text-xs text-destructive">{order.payment.failureReason}</p>
                 )}
+                <Button asChild variant="outline" size="sm" className="mt-2 w-full">
+                  <Link href={`/dashboard/admin/payments?search=${encodeURIComponent(order.payment.tranId)}`}>Open in Payments</Link>
+                </Button>
               </dl>
             ) : (
               <p className="mt-3 text-sm text-muted-foreground">No payment record yet.</p>

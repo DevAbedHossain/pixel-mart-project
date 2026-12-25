@@ -313,3 +313,65 @@ export function getAdminOrders(query: AdminOrdersQuery) {
 }
 
 export const getAdminOrder = (id: string) => apiFetch<AdminOrderDetails>(`/admin/orders/${encodeURIComponent(id)}`);
+
+/* ---------- Payment management ---------- */
+
+export const PAYMENT_RECORD_STATUSES: PaymentRecordStatus[] = ["initiated", "paid", "failed", "cancelled"];
+
+export interface AdminPaymentRow {
+  id: string;
+  tranId: string;
+  orderId: string;
+  buyer: { id: string; name: string; email: string };
+  gateway: "SSLCommerz";
+  amount: Money;
+  status: PaymentRecordStatus;
+  validatedAt: string | null;
+  createdAt: string;
+}
+
+export interface AdminPaymentsData {
+  items: AdminPaymentRow[];
+  counts: Record<"all" | PaymentRecordStatus, number>;
+}
+
+export interface AdminPaymentDetails extends AdminPaymentRow {
+  orderStatus: AdminOrderStatus | null;
+  failureReason: string | null;
+  updatedAt: string;
+  validation: {
+    valId: string;
+    gatewayStatus: string;
+    bankTranId: string | null;
+    cardType: string | null;
+    cardBrand: string | null;
+    cardIssuer: string | null;
+    cardIssuerCountry: string | null;
+    chargedAmount: Money;
+    settledAmount: Money | null;
+    storeAmount: Money | null;
+    currencyRate: number | null;
+    riskLevel: string | null;
+    riskTitle: string | null;
+    gatewayTranDate: string | null;
+    validatedAt: string;
+  } | null;
+  events: { type: string; at: string; note: string | null }[];
+}
+
+export interface AdminPaymentsQuery {
+  search?: string;
+  status?: PaymentRecordStatus;
+  page: number;
+}
+
+export function getAdminPayments(query: AdminPaymentsQuery) {
+  const params = new URLSearchParams();
+  if (query.search) params.set("search", query.search);
+  if (query.status) params.set("status", query.status);
+  if (query.page > 1) params.set("page", String(query.page));
+  const text = params.toString();
+  return apiFetch<AdminPaymentsData>(`/admin/payments${text ? `?${text}` : ""}`);
+}
+
+export const getAdminPayment = (id: string) => apiFetch<AdminPaymentDetails>(`/admin/payments/${encodeURIComponent(id)}`);

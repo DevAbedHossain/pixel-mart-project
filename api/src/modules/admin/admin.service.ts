@@ -1,6 +1,6 @@
 import { categoryCollection } from "../category/category.model.ts";
 import { productCollection, type Money, type ProductStatus } from "../catalog/catalog.model.ts";
-import { orderCollection, paymentCollection, type Order, type OrderStatus } from "../payment/payment.model.ts";
+import { orderCollection, paymentCollection, type Order, type OrderStatus, type Payment } from "../payment/payment.model.ts";
 import { COMMISSION_RATE } from "../payment/payment.service.ts";
 import { monthKey, monthStart, TIME_ZONE } from "../sales/sales.service.ts";
 import { userCollection } from "../seller/seller.model.ts";
@@ -12,7 +12,12 @@ import type { AuthUser } from "../identity/auth.guard.ts";
 import {
     ACCOUNT_STATUSES,
     ORDER_STATUSES,
+    PAYMENT_STATUSES,
     ROLES,
+    type PaymentDetails,
+    type PaymentRow,
+    type PaymentStatus,
+    type PaymentsPage,
     type OrderActivity,
     type OrderBuyer,
     type OrderDetailItem,
@@ -808,4 +813,111 @@ async function getOrder(id: string): Promise<ServiceResult<OrderDetails>> {
     };
 }
 
-export default { getOverview, getProfile, listUsers, getUser, changeRole, changeStatus, listOrders, getOrder };
+/* ---------- Payment management ---------- */
+
+const PAYMENTS_PAGE_SIZE = 10;
+
+function toPaymentRow(payment: Payment): PaymentRow {
+    return {
+        id: String(payment._id),
+        tranId: payment.tranId,
+        orderId: String(payment.orderId),
+        buyer: { id: payment.buyerId, name: payment.buyerName, email: payment.buyerEmail },
+        gateway: payment.gateway,
+        amount: payment.amount,
+        status: payment.status,
+        validatedAt: payment.validation?.validatedAt ?? null,
+        createdAt: payment.createdAt,
+    };
+}
+
+/**
+ * GET /api/v1/admin/payments?search=&status=&page= — newest first.
+ * `search` matches the transaction id (ours or the bank's), any part of it, case-insensitive.
+ */
+async function listPayments(query: Record<string, unknown>): Promise<ServiceResult<PaymentsPage>> {
+    const { search, status, page, issues } = readListQuery(query, PAYMENT_STATUSES);
+    if (issues.length > 0) return invalid(issues);
+
+    const pattern = search ? new RegExp(escapeRegex(search), "i") : null;
+    const searchFilter: Filter<Payment> = pattern ? { $or: [{ tranId: pattern }, { "validation.bankTranId": pattern }] } : {};
+    const filter: Filter<Payment> = status ? { ...searchFilter, status } : searchFilter;
+
+    const [payments, total, countRows] = await Promise.all([
+        paymentCollection
+            .find(filter, { projection: { sessionKey: 0, events: 0 } })
+            .sort({ createdAt: -1, _id: -1 })
+            .skip((page - 1) * PAYMENTS_PAGE_SIZE)
+            .limit(PAYMENTS_PAGE_SIZE)
+            .toArray(),
+        paymentCollection.countDocuments(filter),
+        paymentCollection.aggregate<{ _id: PaymentStatus; count: number }>([{ $match: searchFilter }, { $group: { _id: "$status", count: { $sum: 1 } } }]).toArray(),
+    ]);
+
+    const counts = { all: 0, initiated: 0, paid: 0, failed: 0, cancelled: 0 };
+    for (const row of countRows) {
+        counts[row._id] = row.count;
+        counts.all += row.count;
+    }
+
+    return {
+        ok: true,
+        data: {
+            items: payments.map(toPaymentRow),
+            meta: { total, page, pageSize: PAYMENTS_PAGE_SIZE, totalPages: Math.max(1, Math.ceil(total / PAYMENTS_PAGE_SIZE)) },
+            counts,
+        },
+    };
+}
+
+/** GET /api/v1/admin/payments/:id — validation details and the gateway event log. */
+async function getPayment(id: string): Promise<ServiceResult<PaymentDetails>> {
+    const _id = parseUserId(id);
+    const payment = _id === null ? null : await paymentCollection.findOne({ _id }, { projection: { sessionKey: 0 } });
+    if (payment === null) return fail(404, "NOT_FOUND", "Payment not found.");
+
+    const order = await orderCollection.findOne({ _id: payment.orderId }, { projection: { status: 1 } });
+    const v = payment.validation;
+    return {
+        ok: true,
+        data: {
+            ...toPaymentRow(payment),
+            orderStatus: order?.status ?? null,
+            failureReason: payment.failureReason,
+            updatedAt: payment.updatedAt,
+            validation: v
+                ? {
+                      valId: v.valId,
+                      gatewayStatus: v.gatewayStatus,
+                      bankTranId: v.bankTranId,
+                      cardType: v.cardType,
+                      cardBrand: v.cardBrand,
+                      cardIssuer: v.cardIssuer,
+                      cardIssuerCountry: v.cardIssuerCountry,
+                      chargedAmount: v.chargedAmount,
+                      settledAmount: v.settledAmount,
+                      storeAmount: v.storeAmount,
+                      currencyRate: v.currencyRate,
+                      riskLevel: v.riskLevel,
+                      riskTitle: v.riskTitle,
+                      gatewayTranDate: v.gatewayTranDate,
+                      validatedAt: v.validatedAt,
+                  }
+                : null,
+            events: payment.events.map((event) => ({ type: event.type, at: event.at, note: event.note })),
+        },
+    };
+}
+
+export default {
+    getOverview,
+    getProfile,
+    listUsers,
+    getUser,
+    changeRole,
+    changeStatus,
+    listOrders,
+    getOrder,
+    listPayments,
+    getPayment,
+};

@@ -257,3 +257,56 @@ export interface OrderDetails extends Omit<OrderRow, "items"> {
     } | null;
     activity: OrderActivity[];
 }
+
+/* ---------- Payment management ---------- */
+
+export const PAYMENT_STATUSES: PaymentStatus[] = ["initiated", "paid", "failed", "cancelled"];
+
+/** One row of the Payment Management table (brief: transaction, order, buyer, gateway, amount, status, validation date). */
+export interface PaymentRow {
+    id: string;
+    tranId: string;
+    orderId: string;
+    /** Name and email as they were at checkout. */
+    buyer: { id: string; name: string; email: string };
+    gateway: "SSLCommerz";
+    amount: Money;
+    status: PaymentStatus;
+    validatedAt: Date | null;
+    createdAt: Date;
+}
+
+/** GET /api/v1/admin/payments — `meta` is sent beside `data`. */
+export interface PaymentsPage {
+    items: PaymentRow[];
+    meta: PageMeta;
+    counts: Record<"all" | PaymentStatus, number>;
+}
+
+/**
+ * GET /api/v1/admin/payments/:id — what the SSLCommerz validation API confirmed, for support and auditing.
+ * No card numbers exist to show; the gateway session key is never sent.
+ */
+export interface PaymentDetails extends PaymentRow {
+    orderStatus: OrderStatus | null;
+    failureReason: string | null;
+    updatedAt: Date;
+    validation: {
+        valId: string;
+        gatewayStatus: string;
+        bankTranId: string | null;
+        cardType: string | null;
+        cardBrand: string | null;
+        cardIssuer: string | null;
+        cardIssuerCountry: string | null;
+        chargedAmount: Money;
+        settledAmount: Money | null;
+        storeAmount: Money | null;
+        currencyRate: number | null;
+        riskLevel: string | null;
+        riskTitle: string | null;
+        gatewayTranDate: string | null;
+        validatedAt: Date;
+    } | null;
+    events: { type: string; at: Date; note: string | null }[];
+}
