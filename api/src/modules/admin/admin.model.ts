@@ -175,3 +175,85 @@ export interface UserDetails extends UserRow {
     /** What they did as a seller; zeros for accounts that never sold. */
     selling: { products: number; approved: number; pending: number; sales: number; earnings: Money };
 }
+
+/* ---------- Order management ---------- */
+
+export type OrderStatus = "pending" | "paid" | "failed" | "cancelled";
+export const ORDER_STATUSES: OrderStatus[] = ["pending", "paid", "failed", "cancelled"];
+export type PaymentStatus = "initiated" | "paid" | "failed" | "cancelled";
+
+/** The buyer as they are now; null fields when the account no longer exists. */
+export interface OrderBuyer {
+    id: string;
+    name: string;
+    email: string | null;
+    image: string | null;
+}
+
+/** One row of the Order Management table (brief: buyer, products, total, status, date). */
+export interface OrderRow {
+    id: string;
+    buyer: OrderBuyer;
+    items: { productId: string; title: string }[];
+    total: Money;
+    status: OrderStatus;
+    paymentStatus: PaymentStatus | null;
+    tranId: string;
+    createdAt: Date;
+    paidAt: Date | null;
+}
+
+/** GET /api/v1/admin/orders — `meta` is sent beside `data`. */
+export interface OrdersPage {
+    items: OrderRow[];
+    meta: PageMeta;
+    /** Tab counts; they follow the search but not the status filter. */
+    counts: Record<"all" | OrderStatus, number>;
+}
+
+export interface OrderDetailItem {
+    productId: string;
+    title: string;
+    /** Current product, for links and thumbnails; "deleted" once a seller or admin removed it. */
+    slug: string | null;
+    thumbnail: string | null;
+    productStatus: "pending" | "approved" | "rejected" | "archived" | "deleted" | null;
+    seller: { id: string; name: string };
+    price: Money;
+    commission: Money;
+    sellerEarning: Money;
+    downloads: number;
+    lastDownloadedAt: Date | null;
+}
+
+/** One line of the order's activity log. */
+export interface OrderActivity {
+    type: "created" | "payment" | "paid" | "download";
+    /** Payment events keep the gateway event name (success, ipn, fail, cancel, validation_failed, expired...). */
+    event: string | null;
+    at: Date;
+    note: string | null;
+}
+
+/** GET /api/v1/admin/orders/:id — view details and monitor activity. */
+export interface OrderDetails extends Omit<OrderRow, "items"> {
+    items: OrderDetailItem[];
+    subtotal: Money;
+    discount: Money;
+    commission: Money;
+    sellerEarnings: Money;
+    payment: {
+        gateway: "SSLCommerz";
+        tranId: string;
+        status: PaymentStatus;
+        amount: Money;
+        valId: string | null;
+        validatedAt: Date | null;
+        bankTranId: string | null;
+        cardType: string | null;
+        cardBrand: string | null;
+        riskTitle: string | null;
+        failureReason: string | null;
+    } | null;
+    activity: OrderActivity[];
+}

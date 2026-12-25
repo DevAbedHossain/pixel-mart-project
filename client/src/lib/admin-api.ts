@@ -232,3 +232,84 @@ export const moderateProduct = (id: string, status: ModerationTarget, reason?: s
 
 export const deleteAnyProduct = (id: string) =>
   apiFetch<{ id: string }>(`/products/${encodeURIComponent(id)}`, { method: "DELETE" });
+
+/* ---------- Order management ---------- */
+
+export type AdminOrderStatus = "pending" | "paid" | "failed" | "cancelled";
+export type PaymentRecordStatus = "initiated" | "paid" | "failed" | "cancelled";
+export const ADMIN_ORDER_STATUSES: AdminOrderStatus[] = ["pending", "paid", "failed", "cancelled"];
+
+export interface OrderBuyer {
+  id: string;
+  name: string;
+  email: string | null;
+  image: string | null;
+}
+
+export interface AdminOrderRow {
+  id: string;
+  buyer: OrderBuyer;
+  items: { productId: string; title: string }[];
+  total: Money;
+  status: AdminOrderStatus;
+  paymentStatus: PaymentRecordStatus | null;
+  tranId: string;
+  createdAt: string;
+  paidAt: string | null;
+}
+
+export interface AdminOrdersData {
+  items: AdminOrderRow[];
+  counts: Record<"all" | AdminOrderStatus, number>;
+}
+
+export interface AdminOrderDetails extends Omit<AdminOrderRow, "items"> {
+  items: {
+    productId: string;
+    title: string;
+    slug: string | null;
+    thumbnail: string | null;
+    productStatus: ProductStatus | "deleted" | null;
+    seller: { id: string; name: string };
+    price: Money;
+    commission: Money;
+    sellerEarning: Money;
+    downloads: number;
+    lastDownloadedAt: string | null;
+  }[];
+  subtotal: Money;
+  discount: Money;
+  commission: Money;
+  sellerEarnings: Money;
+  payment: {
+    gateway: "SSLCommerz";
+    tranId: string;
+    status: PaymentRecordStatus;
+    amount: Money;
+    valId: string | null;
+    validatedAt: string | null;
+    bankTranId: string | null;
+    cardType: string | null;
+    cardBrand: string | null;
+    riskTitle: string | null;
+    failureReason: string | null;
+  } | null;
+  activity: { type: "created" | "payment" | "paid" | "download"; event: string | null; at: string; note: string | null }[];
+}
+
+export interface AdminOrdersQuery {
+  search?: string;
+  status?: AdminOrderStatus;
+  page: number;
+}
+
+export function getAdminOrders(query: AdminOrdersQuery) {
+  const params = new URLSearchParams();
+  if (query.search) params.set("search", query.search);
+  if (query.status) params.set("status", query.status);
+  if (query.page > 1) params.set("page", String(query.page));
+  const text = params.toString();
+  return apiFetch<AdminOrdersData>(`/admin/orders${text ? `?${text}` : ""}`);
+}
+
+export const getAdminOrder = (id: string) => apiFetch<AdminOrderDetails>(`/admin/orders/${encodeURIComponent(id)}`);

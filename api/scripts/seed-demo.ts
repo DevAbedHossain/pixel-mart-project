@@ -435,8 +435,10 @@ function downloadsOf(o: DemoOrder, name: string, orderDate: Date): { downloadCou
     const record = o.downloads?.[name];
     if (!record) return {};
     if (o.status !== "paid") throw new Error(`Demo downloads on an unpaid order: ${name}`);
-    const last = new Date(now - record.daysAgo * DAY);
-    if (last < orderDate) throw new Error(`Demo download for ${name} is dated before its purchase`);
+    const daysBack = new Date(now - record.daysAgo * DAY);
+    if (daysBack < orderDate) throw new Error(`Demo download for ${name} is dated before its purchase`);
+    // A download on the day of purchase lands two hours after payment (paid one minute after the order).
+    const last = new Date(Math.max(daysBack.getTime(), orderDate.getTime() + 2 * 60 * 60_000));
     return { downloadCount: record.count, lastDownloadedAt: last };
 }
 

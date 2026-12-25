@@ -1,6 +1,6 @@
 import { categoryCollection } from "../category/category.model.ts";
 import { productCollection, type Money, type ProductStatus } from "../catalog/catalog.model.ts";
-import { orderCollection, type OrderStatus } from "../payment/payment.model.ts";
+import { orderCollection, paymentCollection, type Order, type OrderStatus } from "../payment/payment.model.ts";
 import { COMMISSION_RATE } from "../payment/payment.service.ts";
 import { monthKey, monthStart, TIME_ZONE } from "../sales/sales.service.ts";
 import { userCollection } from "../seller/seller.model.ts";
@@ -11,7 +11,14 @@ import type { UserWithApplication } from "../seller/seller.model.ts";
 import type { AuthUser } from "../identity/auth.guard.ts";
 import {
     ACCOUNT_STATUSES,
+    ORDER_STATUSES,
     ROLES,
+    type OrderActivity,
+    type OrderBuyer,
+    type OrderDetailItem,
+    type OrderDetails,
+    type OrderRow,
+    type OrdersPage,
     type AccountStatus,
     type FieldIssue,
     type Role,
@@ -601,4 +608,204 @@ async function changeStatus(id: string, body: unknown, admin: AuthUser): Promise
     return { ok: true, data: toRow(updated) };
 }
 
-export default { getOverview, getProfile, listUsers, getUser, changeRole, changeStatus };
+/* ---------- Order management ---------- */
+
+const ORDERS_PAGE_SIZE = 10;
+
+/** Reads ?search=&status=&page= shared by the orders and payments lists. */
+function readListQuery<S extends string>(query: Record<string, unknown>, statuses: S[]) {
+    const issues: FieldIssue[] = [];
+    for (const key of Object.keys(query)) {
+        if (!["search", "status", "page"].includes(key)) issues.push({ field: key, code: "UNKNOWN_FIELD", message: "Unknown query parameter." });
+    }
+    if (query.search !== undefined && typeof query.search !== "string") issues.push({ field: "search", code: "INVALID_FIELD", message: "search must be text." });
+    const search = typeof query.search === "string" ? query.search.trim() : "";
+    if (search.length > 100) issues.push({ field: "search", code: "INVALID_FIELD", message: "search can be at most 100 characters." });
+
+    const status = query.status === undefined || query.status === "" ? undefined : (query.status as S);
+    if (status !== undefined && !statuses.includes(status)) {
+        issues.push({ field: "status", code: "INVALID_FIELD", message: `status must be one of: ${statuses.join(", ")}.` });
+    }
+
+    let page = 1;
+    if (query.page !== undefined && query.page !== "") {
+        page = Number(query.page);
+        if (!Number.isInteger(page) || page < 1 || page > 10_000) {
+            issues.push({ field: "page", code: "INVALID_FIELD", message: "page must be a whole number of 1 or more." });
+        }
+    }
+    return { search, status, page, issues };
+}
+
+/**
+ * Order search: a full order id, the short order number buyers see (#1A2B3C4D, the id's last 8
+ * characters), or part of the buyer's email or name.
+ */
+async function orderSearchFilter(search: string): Promise<Filter<Order>> {
+    const text = search.replace(/^#/, "").trim();
+    if (/^[a-f0-9]{24}$/i.test(text)) return { _id: new ObjectId(text) };
+
+    const ors: Filter<Order>[] = [];
+    if (/^[a-f0-9]{6,23}$/i.test(text)) {
+        ors.push({ $expr: { $regexMatch: { input: { $toString: "$_id" }, regex: `${text}$`, options: "i" } } });
+    }
+    const pattern = new RegExp(escapeRegex(text), "i");
+    const buyers = await userCollection.find({ $or: [{ email: pattern }, { name: pattern }] }, { projection: { _id: 1 } }).toArray();
+    if (buyers.length) ors.push({ buyerId: { $in: buyers.map((buyer) => String(buyer._id)) } });
+
+    // Nothing can match: an impossible filter keeps the paging and counts code simple.
+    return ors.length ? { $or: ors } : { _id: { $in: [] } };
+}
+
+/** Current name, email and photo of each buyer on the page. */
+async function buyersOf(orders: Pick<Order, "buyerId">[]): Promise<Map<string, OrderBuyer>> {
+    const ids = [...new Set(orders.map((order) => order.buyerId))].map(parseUserId).filter((id): id is ObjectId => id !== null);
+    const users = ids.length ? await userCollection.find({ _id: { $in: ids } }, { projection: { name: 1, email: 1, image: 1 } }).toArray() : [];
+    return new Map(users.map((user) => [String(user._id), { id: String(user._id), name: user.name, email: user.email, image: user.image ?? null }]));
+}
+
+const missingBuyer = (id: string): OrderBuyer => ({ id, name: "Deleted account", email: null, image: null });
+
+/**
+ * GET /api/v1/admin/orders?search=&status=&page= — every order, newest first.
+ * Read-only: an order only becomes paid when the SSLCommerz validation API confirms it.
+ */
+async function listOrders(query: Record<string, unknown>): Promise<ServiceResult<OrdersPage>> {
+    const { search, status, page, issues } = readListQuery(query, ORDER_STATUSES);
+    if (issues.length > 0) return invalid(issues);
+
+    const searchFilter: Filter<Order> = search ? await orderSearchFilter(search) : {};
+    const filter: Filter<Order> = status ? { $and: [searchFilter, { status }] } : searchFilter;
+
+    const [orders, total, countRows] = await Promise.all([
+        orderCollection
+            .find(filter, { projection: { buyerId: 1, items: 1, total: 1, status: 1, payment: 1, createdAt: 1, paidAt: 1 } })
+            .sort({ createdAt: -1, _id: -1 })
+            .skip((page - 1) * ORDERS_PAGE_SIZE)
+            .limit(ORDERS_PAGE_SIZE)
+            .toArray(),
+        orderCollection.countDocuments(filter),
+        orderCollection.aggregate<{ _id: OrderStatus; count: number }>([{ $match: searchFilter }, { $group: { _id: "$status", count: { $sum: 1 } } }]).toArray(),
+    ]);
+
+    const [buyers, payments] = await Promise.all([
+        buyersOf(orders),
+        orders.length
+            ? paymentCollection.find({ orderId: { $in: orders.map((order) => order._id) } }, { projection: { orderId: 1, status: 1 } }).toArray()
+            : [],
+    ]);
+    const paymentStatus = new Map(payments.map((payment) => [String(payment.orderId), payment.status]));
+
+    const counts = { all: 0, pending: 0, paid: 0, failed: 0, cancelled: 0 };
+    for (const row of countRows) {
+        counts[row._id] = row.count;
+        counts.all += row.count;
+    }
+
+    const items: OrderRow[] = orders.map((order) => ({
+        id: String(order._id),
+        buyer: buyers.get(order.buyerId) ?? missingBuyer(order.buyerId),
+        items: order.items.map((item) => ({ productId: String(item.productId), title: item.titleSnapshot })),
+        total: order.total,
+        status: order.status,
+        paymentStatus: paymentStatus.get(String(order._id)) ?? null,
+        tranId: order.payment.tranId,
+        createdAt: order.createdAt,
+        paidAt: order.paidAt,
+    }));
+
+    return {
+        ok: true,
+        data: {
+            items,
+            meta: { total, page, pageSize: ORDERS_PAGE_SIZE, totalPages: Math.max(1, Math.ceil(total / ORDERS_PAGE_SIZE)) },
+            counts,
+        },
+    };
+}
+
+/** GET /api/v1/admin/orders/:id — items with sellers and earnings, the verified payment, and the activity log. */
+async function getOrder(id: string): Promise<ServiceResult<OrderDetails>> {
+    const _id = parseUserId(id);
+    const order = _id === null ? null : await orderCollection.findOne({ _id });
+    if (order === null) return fail(404, "NOT_FOUND", "Order not found.");
+
+    const productIds = order.items.map((item) => item.productId);
+    const sellerIds = [...new Set(order.items.map((item) => item.sellerId))].map(parseUserId).filter((sid): sid is ObjectId => sid !== null);
+    const [buyers, payment, products, sellers] = await Promise.all([
+        buyersOf([order]),
+        paymentCollection.findOne({ orderId: order._id }),
+        productCollection.find({ _id: { $in: productIds } }, { projection: { slug: 1, thumbnail: 1, status: 1, deletedAt: 1, sellerName: 1 } }).toArray(),
+        sellerIds.length ? userCollection.find({ _id: { $in: sellerIds } }, { projection: { name: 1 } }).toArray() : [],
+    ]);
+    const productOf = new Map(products.map((product) => [String(product._id), product]));
+    const sellerName = new Map(sellers.map((seller) => [String(seller._id), seller.name]));
+    const currency = order.total.currency;
+
+    const items: OrderDetailItem[] = order.items.map((item) => {
+        const product = productOf.get(String(item.productId));
+        const commission = item.commission?.amount ?? Math.round(item.priceSnapshot.amount * (order.commissionRate ?? COMMISSION_RATE));
+        return {
+            productId: String(item.productId),
+            title: item.titleSnapshot,
+            slug: product?.slug ?? null,
+            thumbnail: product?.thumbnail ?? null,
+            productStatus: product ? (product.deletedAt ? "deleted" : product.status) : null,
+            seller: { id: item.sellerId, name: sellerName.get(item.sellerId) ?? product?.sellerName ?? "Unknown seller" },
+            price: item.priceSnapshot,
+            commission: { amount: commission, currency },
+            sellerEarning: item.sellerEarning ?? { amount: item.priceSnapshot.amount - commission, currency },
+            downloads: item.downloadCount ?? 0,
+            lastDownloadedAt: item.lastDownloadedAt ?? null,
+        };
+    });
+
+    // Activity: created, every gateway event, paid, and each item's latest download.
+    const activity: OrderActivity[] = [{ type: "created", event: null, at: order.createdAt, note: null }];
+    for (const event of payment?.events ?? []) activity.push({ type: "payment", event: event.type, at: event.at, note: event.note });
+    if (order.paidAt) activity.push({ type: "paid", event: null, at: order.paidAt, note: null });
+    for (const item of items) {
+        if (item.lastDownloadedAt) {
+            activity.push({ type: "download", event: null, at: item.lastDownloadedAt, note: `${item.title} (${item.downloads} ${item.downloads === 1 ? "download" : "downloads"} in total)` });
+        }
+    }
+    activity.sort((a, b) => a.at.getTime() - b.at.getTime());
+
+    const commission = items.reduce((sum, item) => sum + item.commission.amount, 0);
+    return {
+        ok: true,
+        data: {
+            id: String(order._id),
+            buyer: buyers.get(order.buyerId) ?? missingBuyer(order.buyerId),
+            items,
+            subtotal: order.subtotal,
+            discount: order.discount,
+            total: order.total,
+            commission: { amount: order.status === "paid" ? commission : 0, currency },
+            sellerEarnings: { amount: order.status === "paid" ? order.total.amount - commission : 0, currency },
+            status: order.status,
+            paymentStatus: payment?.status ?? null,
+            tranId: order.payment.tranId,
+            createdAt: order.createdAt,
+            paidAt: order.paidAt,
+            payment: payment
+                ? {
+                      gateway: payment.gateway,
+                      tranId: payment.tranId,
+                      status: payment.status,
+                      amount: payment.amount,
+                      valId: payment.validation?.valId ?? null,
+                      validatedAt: payment.validation?.validatedAt ?? null,
+                      bankTranId: payment.validation?.bankTranId ?? null,
+                      cardType: payment.validation?.cardType ?? null,
+                      cardBrand: payment.validation?.cardBrand ?? null,
+                      riskTitle: payment.validation?.riskTitle ?? null,
+                      failureReason: payment.failureReason,
+                  }
+                : null,
+            activity,
+        },
+    };
+}
+
+export default { getOverview, getProfile, listUsers, getUser, changeRole, changeStatus, listOrders, getOrder };

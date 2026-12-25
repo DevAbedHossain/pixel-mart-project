@@ -1,7 +1,7 @@
 import type { Request, Response } from "express";
 import type { AuthUser } from "../identity/auth.guard.ts";
 import adminService from "./admin.service.ts";
-import type { ServiceResult, UsersPage } from "./admin.model.ts";
+import type { OrdersPage, ServiceResult, UsersPage } from "./admin.model.ts";
 
 function requestIdOf(res: Response): string {
     return typeof res.locals?.requestId === "string" ? res.locals.requestId : "req_unknown";
@@ -60,4 +60,17 @@ async function changeStatus(req: Request, res: Response): Promise<void> {
     sendResult(res, await adminService.changeStatus(idOf(req), req.body, authUserOf(res)));
 }
 
-export default { getOverview, getProfile, listUsers, getUser, changeRole, changeStatus };
+/** GET /api/v1/admin/orders?search=&status=&page= — `meta` sits beside `data`. */
+async function listOrders(req: Request, res: Response): Promise<void> {
+    const result: ServiceResult<OrdersPage> = await adminService.listOrders(req.query as Record<string, unknown>);
+    if (!result.ok) return sendResult(res, result);
+    const { meta, ...data } = result.data;
+    res.send({ success: true, data, meta });
+}
+
+/** GET /api/v1/admin/orders/:id — order details and activity. */
+async function getOrder(req: Request, res: Response): Promise<void> {
+    sendResult(res, await adminService.getOrder(idOf(req)));
+}
+
+export default { getOverview, getProfile, listUsers, getUser, changeRole, changeStatus, listOrders, getOrder };

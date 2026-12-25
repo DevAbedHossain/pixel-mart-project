@@ -2,7 +2,7 @@ import { CheckCircle2, CircleDashed, Clock, XCircle } from "lucide-react";
 import type { FulfilmentStatus, PaymentStatus } from "@/lib/client-api";
 import { cn } from "@/lib/utils";
 
-type Tone = "success" | "warning" | "danger" | "muted";
+export type Tone = "success" | "warning" | "danger" | "muted";
 
 const TONE: Record<Tone, string> = {
   success: "bg-success/12 text-success",
@@ -32,7 +32,8 @@ const ORDER: Record<FulfilmentStatus, { label: string; tone: Tone }> = {
   cancelled: { label: "Cancelled", tone: "muted" },
 };
 
-function Pill({ label, tone, className }: { label: string; tone: Tone; className?: string }) {
+/** Coloured status pill; also used by the admin order and payment tables. */
+export function StatusPill({ label, tone, className }: { label: string; tone: Tone; className?: string }) {
   const Icon = ICON[tone];
   return (
     <span className={cn("inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-xs font-medium whitespace-nowrap", TONE[tone], className)}>
@@ -43,9 +44,9 @@ function Pill({ label, tone, className }: { label: string; tone: Tone; className
 }
 
 export const PaymentBadge = ({ status, className }: { status: PaymentStatus; className?: string }) => (
-  <Pill {...PAYMENT[status]} className={className} />
+  <StatusPill {...PAYMENT[status]} className={className} />
 );
 
 export const OrderStatusBadge = ({ status, className }: { status: FulfilmentStatus; className?: string }) => (
-  <Pill {...ORDER[status]} className={className} />
+  <StatusPill {...ORDER[status]} className={className} />
 );

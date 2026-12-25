@@ -14,3 +14,7 @@ adminRouter.get("/users", adminController.listUsers);
 adminRouter.get("/users/:id", adminController.getUser);
 adminRouter.patch("/users/:id/role", adminController.changeRole);
 adminRouter.patch("/users/:id/status", adminController.changeStatus);
+
+// Read-only: orders become paid only through verified SSLCommerz payments, never by hand.
+adminRouter.get("/orders", adminController.listOrders);
+adminRouter.get("/orders/:id", adminController.getOrder);
