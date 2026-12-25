@@ -4,6 +4,7 @@ import { productCollection } from "../catalog/catalog.model.ts";
 import { orderCollection } from "../payment/payment.model.ts";
 import {
     reviewCollection,
+    VISIBLE_REVIEW,
     type LatestReviewView,
     type MyReviewStatus,
     type MyReviewsView,
@@ -67,10 +68,10 @@ async function hasPurchased(buyerId: string, productId: ObjectId): Promise<boole
  * Recalculates the product's average rating and review count with an aggregation
  * and stores them on the product, so cards, filters and sorting stay fast.
  */
-async function refreshProductRating(productId: ObjectId): Promise<{ average: number; count: number }> {
+export async function refreshProductRating(productId: ObjectId): Promise<{ average: number; count: number }> {
     const [stats] = await reviewCollection
         .aggregate<{ average: number; count: number }>([
-            { $match: { productId } },
+            { $match: { productId, ...VISIBLE_REVIEW } },
             { $group: { _id: null, average: { $avg: "$rating" }, count: { $sum: 1 } } },
         ])
         .toArray();
@@ -122,12 +123,12 @@ async function listProductReviews(productIdRaw: string, rawPage: unknown): Promi
 
     const [rows, total] = await Promise.all([
         reviewCollection
-            .find({ productId })
+            .find({ productId, ...VISIBLE_REVIEW })
             .sort({ createdAt: -1, _id: -1 })
             .skip((pageNumber - 1) * PAGE_SIZE)
             .limit(PAGE_SIZE)
             .toArray(),
-        reviewCollection.countDocuments({ productId }),
+        reviewCollection.countDocuments({ productId, ...VISIBLE_REVIEW }),
     ]);
 
     return {
@@ -145,6 +146,7 @@ async function latestReviews(rawLimit: unknown): Promise<ServiceResult<LatestRev
 
     const rows = await reviewCollection
         .aggregate<Review & { product: { name: string; slug: string } }>([
+            { $match: VISIBLE_REVIEW },
             { $sort: { createdAt: -1, _id: -1 } },
             { $limit: limit * 3 },
             {
@@ -175,6 +177,11 @@ async function myReviewStatus(productIdRaw: string, buyer: AuthUser): Promise<Se
         reviewCollection.findOne({ productId, buyerId: buyer.userId }),
         hasPurchased(buyer.userId, productId),
     ]);
+
+    // A removed review can't be edited or replaced; the buyer sees why it was removed.
+    if (mine?.removal) {
+        return { ok: true, data: { canReview: false, reason: `An admin removed your review: ${mine.removal.reason}`, review: null } };
+    }
 
     return {
         ok: true,
@@ -275,11 +282,13 @@ async function myReviews(buyer: AuthUser): Promise<ServiceResult<MyReviewsView>>
         }))
         .sort((a, b) => b.purchasedAt.getTime() - a.purchasedAt.getTime());
 
-    const total = reviews.reduce((sum, review) => sum + review.rating, 0);
+    // Stats count the reviews still published; removed ones stay listed with the admin's reason.
+    const published = reviews.filter((review) => !review.removal);
+    const total = published.reduce((sum, review) => sum + review.rating, 0);
     return {
         ok: true,
         data: {
-            stats: { count: reviews.length, averageGiven: reviews.length ? Math.round((total / reviews.length) * 10) / 10 : 0 },
+            stats: { count: published.length, averageGiven: published.length ? Math.round((total / published.length) * 10) / 10 : 0 },
             reviews: reviews.map((review) => {
                 const product = byId.get(String(review.productId));
                 return {
@@ -294,12 +303,17 @@ async function myReviews(buyer: AuthUser): Promise<ServiceResult<MyReviewsView>>
                         slug: isPublic(product) ? product!.slug : null,
                         thumbnail: product?.thumbnail ?? null,
                     },
+                    removal: review.removal ? { reason: review.removal.reason, removedAt: review.removal.removedAt } : null,
                 };
             }),
             toReview,
         },
     };
 }
+
+const isRemoved = async (id: ObjectId, buyer: AuthUser) =>
+    (await reviewCollection.countDocuments({ _id: id, buyerId: buyer.userId, removal: { $ne: null } })) > 0;
+const removedError = () => fail(409, "REVIEW_REMOVED", "An admin removed this review, so it can't be changed.");
 
 /** PATCH /api/v1/reviews/:id — the buyer edits their own review. */
 async function updateReview(idRaw: string, body: unknown, buyer: AuthUser): Promise<ServiceResult<ReviewWriteResult>> {
@@ -311,11 +325,11 @@ async function updateReview(idRaw: string, body: unknown, buyer: AuthUser): Prom
 
     // Filtering by buyerId means another buyer's review is simply "not found".
     const updated = await reviewCollection.findOneAndUpdate(
-        { _id: id, buyerId: buyer.userId },
+        { _id: id, buyerId: buyer.userId, ...VISIBLE_REVIEW },
         { $set: { ...values, buyerName: buyer.name, buyerImage: buyer.image, updatedAt: new Date() } },
         { returnDocument: "after" }
     );
-    if (updated === null) return fail(404, "NOT_FOUND", "Review not found.");
+    if (updated === null) return (await isRemoved(id, buyer)) ? removedError() : fail(404, "NOT_FOUND", "Review not found.");
 
     const productRating = await refreshProductRating(updated.productId);
     return { ok: true, data: { review: toView(updated), productRating } };
@@ -326,8 +340,9 @@ async function deleteReview(idRaw: string, buyer: AuthUser): Promise<ServiceResu
     const id = parseId(idRaw);
     if (id === null) return fail(404, "NOT_FOUND", "Review not found.");
 
-    const deleted = await reviewCollection.findOneAndDelete({ _id: id, buyerId: buyer.userId });
-    if (deleted === null) return fail(404, "NOT_FOUND", "Review not found.");
+    // A removed review stays: deleting it would let the buyer post the same review again.
+    const deleted = await reviewCollection.findOneAndDelete({ _id: id, buyerId: buyer.userId, ...VISIBLE_REVIEW });
+    if (deleted === null) return (await isRemoved(id, buyer)) ? removedError() : fail(404, "NOT_FOUND", "Review not found.");
 
     const productRating = await refreshProductRating(deleted.productId);
     return { ok: true, data: { review: null, productRating } };
@@ -361,7 +376,7 @@ async function sellerReviews(query: Record<string, unknown>, seller: AuthUser): 
 
     // A product id that isn't the seller's matches nothing, instead of leaking another seller's reviews.
     const scope = productId ? (productById.has(String(productId)) ? [productId] : []) : ownIds;
-    const filter = { productId: { $in: scope }, ...(rating ? { rating } : {}) };
+    const filter = { productId: { $in: scope }, ...VISIBLE_REVIEW, ...(rating ? { rating } : {}) };
 
     const [rows, total, byRating, byProduct] = await Promise.all([
         reviewCollection
@@ -372,10 +387,10 @@ async function sellerReviews(query: Record<string, unknown>, seller: AuthUser): 
             .toArray(),
         reviewCollection.countDocuments(filter),
         reviewCollection
-            .aggregate<{ _id: number; count: number }>([{ $match: { productId: { $in: ownIds } } }, { $group: { _id: "$rating", count: { $sum: 1 } } }])
+            .aggregate<{ _id: number; count: number }>([{ $match: { productId: { $in: ownIds }, ...VISIBLE_REVIEW } }, { $group: { _id: "$rating", count: { $sum: 1 } } }])
             .toArray(),
         reviewCollection
-            .aggregate<{ _id: ObjectId; count: number }>([{ $match: { productId: { $in: ownIds } } }, { $group: { _id: "$productId", count: { $sum: 1 } } }])
+            .aggregate<{ _id: ObjectId; count: number }>([{ $match: { productId: { $in: ownIds }, ...VISIBLE_REVIEW } }, { $group: { _id: "$productId", count: { $sum: 1 } } }])
             .toArray(),
     ]);
 

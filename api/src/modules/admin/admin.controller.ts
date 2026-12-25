@@ -1,7 +1,7 @@
 import type { Request, Response } from "express";
 import type { AuthUser } from "../identity/auth.guard.ts";
 import adminService from "./admin.service.ts";
-import type { OrdersPage, PaymentsPage, ServiceResult, UsersPage } from "./admin.model.ts";
+import type { OrdersPage, PaymentsPage, ReviewsPage, ServiceResult, UsersPage } from "./admin.model.ts";
 
 function requestIdOf(res: Response): string {
     return typeof res.locals?.requestId === "string" ? res.locals.requestId : "req_unknown";
@@ -86,7 +86,28 @@ async function getPayment(req: Request, res: Response): Promise<void> {
     sendResult(res, await adminService.getPayment(idOf(req)));
 }
 
+/** GET /api/v1/admin/reviews?search=&status=&rating=&page= — `meta` sits beside `data`. */
+async function listReviews(req: Request, res: Response): Promise<void> {
+    const result: ServiceResult<ReviewsPage> = await adminService.listReviews(req.query as Record<string, unknown>);
+    if (!result.ok) return sendResult(res, result);
+    const { meta, ...data } = result.data;
+    res.send({ success: true, data, meta });
+}
+
+/** PATCH /api/v1/admin/reviews/:id/remove — Body: { reason } */
+async function removeReview(req: Request, res: Response): Promise<void> {
+    sendResult(res, await adminService.removeReview(idOf(req), req.body, authUserOf(res)));
+}
+
+/** PATCH /api/v1/admin/reviews/:id/restore */
+async function restoreReview(req: Request, res: Response): Promise<void> {
+    sendResult(res, await adminService.restoreReview(idOf(req)));
+}
+
 export default {
+    listReviews,
+    removeReview,
+    restoreReview,
     getOverview,
     getProfile,
     listUsers,

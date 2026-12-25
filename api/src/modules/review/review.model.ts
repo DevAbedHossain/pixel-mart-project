@@ -17,11 +17,23 @@ export interface Review {
     /** Whole stars, 1–5. */
     rating: number;
     comment: string;
+    /** Set when an admin removes the review for breaking the rules; hidden everywhere but kept for the record. */
+    removal?: ReviewRemoval | null;
     createdAt: Date;
     updatedAt: Date;
 }
 
+/** Admin moderation (brief: remove reviews that violate platform rules, with a reason). */
+export interface ReviewRemoval {
+    reason: string;
+    removedBy: string;
+    removedAt: Date;
+}
+
 export const reviewCollection = db.collection<Review>("reviews");
+
+/** Reviews that count: not removed by an admin. `null` also matches reviews written before `removal` existed. */
+export const VISIBLE_REVIEW = { removal: null } as const;
 
 export async function createReviewIndexes(): Promise<void> {
     await reviewCollection.createIndexes([
@@ -90,6 +102,8 @@ export interface MyReviewView {
     updatedAt: Date;
     /** slug is null when the product is no longer public. */
     product: { id: string; name: string; slug: string | null; thumbnail: string | null };
+    /** Set when an admin removed it; the buyer sees why and can no longer edit or delete it. */
+    removal: { reason: string; removedAt: Date } | null;
 }
 
 /** A product the buyer paid for and hasn't reviewed yet. */

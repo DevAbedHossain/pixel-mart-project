@@ -293,6 +293,8 @@ export interface MyReview {
   updatedAt: string;
   /** slug is null when the product is no longer public. */
   product: { id: string; name: string; slug: string | null; thumbnail: string | null };
+  /** Set when an admin removed the review; it can no longer be edited or deleted. */
+  removal: { reason: string; removedAt: string } | null;
 }
 
 export interface ReviewableProduct {

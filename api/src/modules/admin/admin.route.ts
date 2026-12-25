@@ -22,3 +22,8 @@ adminRouter.get("/orders/:id", adminController.getOrder);
 // Read-only: payment records are written by the SSLCommerz callbacks and validation API only.
 adminRouter.get("/payments", adminController.listPayments);
 adminRouter.get("/payments/:id", adminController.getPayment);
+
+// Reviews: removing needs a moderation reason; the review is hidden, not deleted, so it can be restored.
+adminRouter.get("/reviews", adminController.listReviews);
+adminRouter.patch("/reviews/:id/remove", adminController.removeReview);
+adminRouter.patch("/reviews/:id/restore", adminController.restoreReview);

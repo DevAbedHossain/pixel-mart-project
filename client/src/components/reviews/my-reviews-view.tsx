@@ -3,7 +3,7 @@
 import Image from "next/image";
 import Link from "next/link";
 import { useEffect, useState } from "react";
-import { Loader2, MessageSquareText, PenLine, Pencil, ShoppingBag, Star, Trash2 } from "lucide-react";
+import { EyeOff, Loader2, MessageSquareText, PenLine, Pencil, ShoppingBag, Star, Trash2 } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -212,7 +212,7 @@ function ReviewItem({
   }
 
   return (
-    <li className="rounded-2xl border bg-card p-4 sm:p-5">
+    <li className={`rounded-2xl border bg-card p-4 sm:p-5 ${review.removal ? "border-dashed" : ""}`}>
       <div className="flex gap-4">
         <Thumb src={product.thumbnail} />
         <div className="min-w-0 flex-1">
@@ -235,7 +235,7 @@ function ReviewItem({
                 </span>
               </div>
             </div>
-            {!isEditing && !confirming && (
+            {!isEditing && !confirming && !review.removal && (
               <div className="flex gap-1">
                 <Button variant="ghost" size="sm" onClick={onEdit} aria-label={`Edit your review of ${product.name}`}>
                   <Pencil aria-hidden /> Edit
@@ -252,7 +252,21 @@ function ReviewItem({
               </div>
             )}
           </div>
-          {!isEditing && <p className="mt-3 text-sm leading-relaxed whitespace-pre-line">{review.comment}</p>}
+          {!isEditing && (
+            <p className={`mt-3 text-sm leading-relaxed whitespace-pre-line ${review.removal ? "text-muted-foreground line-through decoration-muted-foreground/40" : ""}`}>
+              {review.comment}
+            </p>
+          )}
+          {review.removal && (
+            <div role="note" className="mt-3 flex gap-2 rounded-xl bg-destructive/8 p-3 text-sm">
+              <EyeOff className="mt-0.5 size-4 shrink-0 text-destructive" aria-hidden />
+              <div>
+                <p className="font-medium">Removed by an admin on {formatDate(review.removal.removedAt)}</p>
+                <p className="text-muted-foreground">{review.removal.reason}</p>
+                <p className="mt-1 text-xs text-muted-foreground">It&apos;s hidden from the product page and doesn&apos;t count toward the rating.</p>
+              </div>
+            </div>
+          )}
         </div>
       </div>
 

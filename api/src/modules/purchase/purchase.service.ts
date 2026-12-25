@@ -4,7 +4,7 @@ import { env } from "../../config/env.ts";
 import { productCollection, type Money, type Product } from "../catalog/catalog.model.ts";
 import type { AuthUser } from "../identity/auth.guard.ts";
 import { orderCollection, paymentCollection, type Order, type OrderStatus } from "../payment/payment.model.ts";
-import { reviewCollection } from "../review/review.model.ts";
+import { reviewCollection, VISIBLE_REVIEW } from "../review/review.model.ts";
 import type {
     DownloadLink,
     FieldIssue,
@@ -253,7 +253,7 @@ async function getSummary(buyer: AuthUser): Promise<ServiceResult<PurchaseSummar
             ])
             .toArray(),
         buildLibrary(buyer.userId),
-        reviewCollection.countDocuments({ buyerId: buyer.userId }),
+        reviewCollection.countDocuments({ buyerId: buyer.userId, ...VISIBLE_REVIEW }),
         orderCollection.find({ buyerId: buyer.userId, status: "paid" }).sort({ paidAt: -1, createdAt: -1 }).limit(RECENT_COUNT).toArray(),
     ]);
 

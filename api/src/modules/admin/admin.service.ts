@@ -6,14 +6,19 @@ import { monthKey, monthStart, TIME_ZONE } from "../sales/sales.service.ts";
 import { userCollection } from "../seller/seller.model.ts";
 import { ObjectId, type Filter } from "mongodb";
 import { db } from "../../config/db.ts";
-import { reviewCollection } from "../review/review.model.ts";
+import { reviewCollection, VISIBLE_REVIEW, type Review } from "../review/review.model.ts";
+import { refreshProductRating } from "../review/review.service.ts";
 import type { UserWithApplication } from "../seller/seller.model.ts";
 import type { AuthUser } from "../identity/auth.guard.ts";
 import {
     ACCOUNT_STATUSES,
     ORDER_STATUSES,
     PAYMENT_STATUSES,
+    REVIEW_STATES,
     ROLES,
+    type AdminReviewRow,
+    type ReviewState,
+    type ReviewsPage,
     type PaymentDetails,
     type PaymentRow,
     type PaymentStatus,
@@ -459,7 +464,7 @@ async function getUser(id: string, admin: AuthUser): Promise<ServiceResult<UserD
                 { $group: { _id: null, orders: { $sum: 1 }, spent: { $sum: "$total.amount" } } },
             ])
             .toArray(),
-        reviewCollection.countDocuments({ buyerId: userId }),
+        reviewCollection.countDocuments({ buyerId: userId, ...VISIBLE_REVIEW }),
         productCollection
             .aggregate<{ _id: ProductStatus; count: number }>([
                 { $match: { sellerId: userId, deletedAt: null } },
@@ -909,7 +914,149 @@ async function getPayment(id: string): Promise<ServiceResult<PaymentDetails>> {
     };
 }
 
+/* ---------- Review management ---------- */
+
+const REVIEWS_PAGE_SIZE = 10;
+const REASON_MIN = 5;
+const REASON_MAX = 500;
+
+/** Product and moderating-admin details for a page of reviews (one query each). */
+async function toReviewRows(reviews: Review[]): Promise<AdminReviewRow[]> {
+    const productIds = [...new Set(reviews.map((review) => String(review.productId)))].map((id) => new ObjectId(id));
+    const adminIds = [...new Set(reviews.map((review) => review.removal?.removedBy).filter((id): id is string => Boolean(id)))]
+        .map(parseUserId)
+        .filter((id): id is ObjectId => id !== null);
+    const [products, admins] = await Promise.all([
+        productIds.length
+            ? productCollection.find({ _id: { $in: productIds } }, { projection: { name: 1, slug: 1, thumbnail: 1, status: 1, deletedAt: 1 } }).toArray()
+            : [],
+        adminIds.length ? userCollection.find({ _id: { $in: adminIds } }, { projection: { name: 1 } }).toArray() : [],
+    ]);
+    const productOf = new Map(products.map((product) => [String(product._id), product]));
+    const adminName = new Map(admins.map((admin) => [String(admin._id), admin.name]));
+
+    return reviews.map((review) => {
+        const product = productOf.get(String(review.productId));
+        const status = product ? (product.deletedAt ? "deleted" : product.status) : "deleted";
+        const removedBy = review.removal ? adminName.get(review.removal.removedBy) : undefined;
+        return {
+            id: String(review._id),
+            rating: review.rating,
+            comment: review.comment,
+            reviewer: { id: review.buyerId, name: review.buyerName, image: review.buyerImage },
+            product: {
+                id: String(review.productId),
+                name: product?.name ?? "Deleted product",
+                slug: status === "approved" ? product!.slug : null,
+                thumbnail: product?.thumbnail ?? null,
+                status,
+            },
+            createdAt: review.createdAt,
+            updatedAt: review.updatedAt,
+            removal: review.removal
+                ? { reason: review.removal.reason, removedAt: review.removal.removedAt, removedBy: removedBy ? { id: review.removal.removedBy, name: removedBy } : null }
+                : null,
+        };
+    });
+}
+
+/**
+ * GET /api/v1/admin/reviews?search=&status=published|removed&rating=1-5&page= — newest first.
+ * `search` matches the reviewer's name, the comment or the product name.
+ */
+async function listReviews(query: Record<string, unknown>): Promise<ServiceResult<ReviewsPage>> {
+    const { rating: rawRating, ...rest } = query;
+    const { search, status, page, issues } = readListQuery<ReviewState>(rest, REVIEW_STATES);
+    const rating = rawRating === undefined || rawRating === "" ? undefined : Number(rawRating);
+    if (rating !== undefined && (!Number.isInteger(rating) || rating < 1 || rating > 5)) {
+        issues.push({ field: "rating", code: "INVALID_FIELD", message: "rating must be a whole number from 1 to 5." });
+    }
+    if (issues.length > 0) return invalid(issues);
+
+    const base: Filter<Review> = rating ? { rating } : {};
+    if (search) {
+        const pattern = new RegExp(escapeRegex(search), "i");
+        const products = await productCollection.find({ name: pattern }, { projection: { _id: 1 } }).toArray();
+        base.$or = [{ buyerName: pattern }, { comment: pattern }, ...(products.length ? [{ productId: { $in: products.map((p) => p._id) } }] : [])];
+    }
+    const filter: Filter<Review> =
+        status === "removed" ? { ...base, removal: { $ne: null } } : status === "published" ? { ...base, ...VISIBLE_REVIEW } : base;
+
+    const [reviews, total, removed, all] = await Promise.all([
+        reviewCollection
+            .find(filter)
+            .sort({ createdAt: -1, _id: -1 })
+            .skip((page - 1) * REVIEWS_PAGE_SIZE)
+            .limit(REVIEWS_PAGE_SIZE)
+            .toArray(),
+        reviewCollection.countDocuments(filter),
+        reviewCollection.countDocuments({ ...base, removal: { $ne: null } }),
+        reviewCollection.countDocuments(base),
+    ]);
+
+    return {
+        ok: true,
+        data: {
+            items: await toReviewRows(reviews),
+            meta: { total, page, pageSize: REVIEWS_PAGE_SIZE, totalPages: Math.max(1, Math.ceil(total / REVIEWS_PAGE_SIZE)) },
+            counts: { all, published: all - removed, removed },
+        },
+    };
+}
+
+/**
+ * PATCH /api/v1/admin/reviews/:id/remove { reason } — hides a review that breaks the rules.
+ * It disappears from the product page, the rating is recalculated, and the buyer sees the reason.
+ */
+async function removeReview(id: string, body: unknown, admin: AuthUser): Promise<ServiceResult<AdminReviewRow>> {
+    const issues: FieldIssue[] = [];
+    const record = typeof body === "object" && body !== null && !Array.isArray(body) ? (body as Record<string, unknown>) : null;
+    if (record === null) issues.push({ field: "", code: "INVALID_BODY", message: "Body must be a JSON object." });
+    for (const key of Object.keys(record ?? {})) {
+        if (key !== "reason") issues.push({ field: key, code: "UNKNOWN_FIELD", message: "Unknown field." });
+    }
+    const reason = typeof record?.reason === "string" ? record.reason.trim() : "";
+    if (reason.length < REASON_MIN || reason.length > REASON_MAX) {
+        issues.push({ field: "reason", code: "INVALID_FIELD", message: `A moderation reason of ${REASON_MIN}–${REASON_MAX} characters is required.` });
+    }
+    if (issues.length > 0) return invalid(issues);
+
+    const _id = parseUserId(id);
+    if (_id === null) return fail(404, "NOT_FOUND", "Review not found.");
+    const updated = await reviewCollection.findOneAndUpdate(
+        { _id, ...VISIBLE_REVIEW },
+        { $set: { removal: { reason, removedBy: admin.userId, removedAt: new Date() } } },
+        { returnDocument: "after" }
+    );
+    if (updated === null) {
+        const exists = await reviewCollection.countDocuments({ _id });
+        return exists ? fail(409, "ALREADY_REMOVED", "This review was already removed.") : fail(404, "NOT_FOUND", "Review not found.");
+    }
+
+    await refreshProductRating(updated.productId);
+    const [row] = await toReviewRows([updated]);
+    return { ok: true, data: row! };
+}
+
+/** PATCH /api/v1/admin/reviews/:id/restore — puts a removed review back (for mistakes). */
+async function restoreReview(id: string): Promise<ServiceResult<AdminReviewRow>> {
+    const _id = parseUserId(id);
+    if (_id === null) return fail(404, "NOT_FOUND", "Review not found.");
+    const updated = await reviewCollection.findOneAndUpdate({ _id, removal: { $ne: null } }, { $set: { removal: null } }, { returnDocument: "after" });
+    if (updated === null) {
+        const exists = await reviewCollection.countDocuments({ _id });
+        return exists ? fail(409, "NOT_REMOVED", "This review isn't removed.") : fail(404, "NOT_FOUND", "Review not found.");
+    }
+
+    await refreshProductRating(updated.productId);
+    const [row] = await toReviewRows([updated]);
+    return { ok: true, data: row! };
+}
+
 export default {
+    listReviews,
+    removeReview,
+    restoreReview,
     getOverview,
     getProfile,
     listUsers,

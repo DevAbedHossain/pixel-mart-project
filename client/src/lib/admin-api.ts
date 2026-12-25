@@ -375,3 +375,47 @@ export function getAdminPayments(query: AdminPaymentsQuery) {
 }
 
 export const getAdminPayment = (id: string) => apiFetch<AdminPaymentDetails>(`/admin/payments/${encodeURIComponent(id)}`);
+
+/* ---------- Review management ---------- */
+
+export type ReviewState = "published" | "removed";
+
+export interface AdminReview {
+  id: string;
+  rating: number;
+  comment: string;
+  reviewer: { id: string; name: string; image: string | null };
+  /** status is "deleted" when the product was deleted; slug is null unless it's on sale. */
+  product: { id: string; name: string; slug: string | null; thumbnail: string | null; status: string };
+  createdAt: string;
+  updatedAt: string;
+  removal: { reason: string; removedAt: string; removedBy: { id: string; name: string } | null } | null;
+}
+
+export interface AdminReviewsData {
+  items: AdminReview[];
+  counts: { all: number; published: number; removed: number };
+}
+
+export interface AdminReviewsQuery {
+  search?: string;
+  status?: ReviewState;
+  rating?: number;
+  page: number;
+}
+
+export function getAdminReviews(query: AdminReviewsQuery) {
+  const params = new URLSearchParams();
+  if (query.search) params.set("search", query.search);
+  if (query.status) params.set("status", query.status);
+  if (query.rating) params.set("rating", String(query.rating));
+  if (query.page > 1) params.set("page", String(query.page));
+  const text = params.toString();
+  return apiFetch<AdminReviewsData>(`/admin/reviews${text ? `?${text}` : ""}`);
+}
+
+export const removeReview = (id: string, reason: string) =>
+  apiFetch<AdminReview>(`/admin/reviews/${encodeURIComponent(id)}/remove`, { method: "PATCH", body: JSON.stringify({ reason }) });
+
+export const restoreReview = (id: string) =>
+  apiFetch<AdminReview>(`/admin/reviews/${encodeURIComponent(id)}/restore`, { method: "PATCH", body: JSON.stringify({}) });

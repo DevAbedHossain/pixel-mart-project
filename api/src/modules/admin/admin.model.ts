@@ -310,3 +310,29 @@ export interface PaymentDetails extends PaymentRow {
     } | null;
     events: { type: string; at: Date; note: string | null }[];
 }
+
+/* ---------- Review management ---------- */
+
+export type ReviewState = "published" | "removed";
+export const REVIEW_STATES: ReviewState[] = ["published", "removed"];
+
+/** One row of the Review Management table (brief: reviewer, product, rating, comment, date). */
+export interface AdminReviewRow {
+    id: string;
+    rating: number;
+    comment: string;
+    reviewer: { id: string; name: string; image: string | null };
+    /** status "deleted" when the product was deleted. */
+    product: { id: string; name: string; slug: string | null; thumbnail: string | null; status: string };
+    createdAt: Date;
+    updatedAt: Date;
+    removal: { reason: string; removedAt: Date; removedBy: { id: string; name: string } | null } | null;
+}
+
+/** GET /api/v1/admin/reviews — `meta` is sent beside `data`. */
+export interface ReviewsPage {
+    items: AdminReviewRow[];
+    meta: PageMeta;
+    /** Tab counts; they follow the search and rating filter but not the state. */
+    counts: { all: number; published: number; removed: number };
+}
