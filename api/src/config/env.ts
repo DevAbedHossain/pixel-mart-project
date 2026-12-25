@@ -27,6 +27,10 @@ export const env = {
     sslcommerz_store_id: getEnvValue('SSLCOMMERCE_STORE_ID'),
     sslcommerz_store_pass: getEnvValue('SSLCOMMERCE_STORE_PASS'),
     sslcommerz_is_live: getEnvValue('SSLCOMMERCE_STORE_IS_LIVE', 'false') === 'true',
+
+    // Gemini (AI product assistant). Without a key the assistant answers 503 and the rest of the API works.
+    gemini_api_key: getEnvValue('GEMINI_API_KEY'),
+    gemini_model: getEnvValue('GEMINI_MODEL', 'gemini-3.8-flash'),
 };
 
 for (const [name, value] of [

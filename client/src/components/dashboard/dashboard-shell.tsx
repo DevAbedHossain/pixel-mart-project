@@ -9,6 +9,7 @@ import { SidebarContent } from "@/components/dashboard/sidebar";
 import { Topbar } from "@/components/dashboard/topbar";
 import { authClient, dashboardPath, type Role, type SessionUser } from "@/lib/auth-client";
 import { activeNavItem, roleOfPath } from "@/lib/dashboard-nav";
+import { AssistantChat } from "@/components/dashboard/assistant-chat";
 
 type GuardState = "checking" | "ok" | "redirecting";
 
@@ -81,6 +82,9 @@ export function DashboardShell({ children }: { children: React.ReactNode }) {
           {children}
         </main>
       </div>
+
+      {/* AI product assistant, on every dashboard page for every role. */}
+      <AssistantChat key={user.id} userId={user.id} name={user.name} role={role} />
     </div>
   );
 }
