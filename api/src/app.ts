@@ -3,6 +3,7 @@ import cors from 'cors';
 import router from './routes/index.ts';
 import { env } from './config/env.ts';
 import { authHandler } from './modules/identity/auth.ts';
+import { startup } from './config/startup.ts';
 
 const app: Express = express();
 
@@ -15,6 +16,12 @@ app.use((req: Request, res: Response, next: NextFunction) => {
 });
 
 app.use(cors({ origin: env.client_origin, credentials: true }));
+
+// MongoDB connection and indexes, once per process. Already done at boot locally (server.ts);
+// on Vercel the first request waits for it. A failure becomes the standard 500 envelope.
+app.use((req: Request, res: Response, next: NextFunction) => {
+    startup().then(() => next(), next);
+});
 
 // Better Auth owns /api/auth/* (sign-up, sign-in, sign-out, get-session).
 // Mounted before the body parsers so it reads the raw request body itself.

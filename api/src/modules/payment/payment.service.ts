@@ -1,3 +1,5 @@
+/// <reference path="../../types/sslcommerz-lts.d.ts" />
+// The package ships no types; Vercel compiles from the entry file, so the declaration is linked here.
 import { ObjectId, MongoServerError } from "mongodb";
 import SSLCommerzPayment, { type SSLCommerzInitResponse } from "sslcommerz-lts";
 import { env } from "../../config/env.ts";

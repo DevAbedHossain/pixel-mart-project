@@ -151,6 +151,12 @@ export const auth = betterAuth({
     advanced: {
         // HTTPS-only cookies in production.
         useSecureCookies: env.is_production,
+        // In production the client and the API are on different sites (two *.vercel.app addresses),
+        // so the session cookie must be SameSite=None to be sent with the client's requests.
+        ...(env.is_production ? { defaultCookieAttributes: { sameSite: "none" as const, secure: true } } : {}),
+        // On Vercel the visitor's IP is in headers Vercel sets itself; without this, everyone would
+        // share one sign-in rate-limit bucket (10 tries per 15 minutes for the whole site).
+        ...(process.env.VERCEL ? { ipAddress: { ipAddressHeaders: ["x-real-ip", "x-forwarded-for"] } } : {}),
     },
 
     // Built-in rate limiter, stricter on sign-in/sign-up.

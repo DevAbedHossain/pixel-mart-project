@@ -7,7 +7,8 @@ const getEnvValue = (key: string, fallback = ''): string => {
 
 export const env = {
     port: Number(getEnvValue('PORT', '5000')),
-    is_production: getEnvValue('NODE_ENV') === 'production',
+    // Vercel deployments always count as production (HTTPS, cross-site cookies).
+    is_production: getEnvValue('NODE_ENV') === 'production' || Boolean(process.env.VERCEL),
 
     // Database
     mongodb_url: getEnvValue('MONGODB_URL'),
