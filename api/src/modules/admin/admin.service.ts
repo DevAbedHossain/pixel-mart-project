@@ -4,18 +4,29 @@ import { orderCollection, type OrderStatus } from "../payment/payment.model.ts";
 import { COMMISSION_RATE } from "../payment/payment.service.ts";
 import { monthKey, monthStart, TIME_ZONE } from "../sales/sales.service.ts";
 import { userCollection } from "../seller/seller.model.ts";
-import { ObjectId } from "mongodb";
+import { ObjectId, type Filter } from "mongodb";
+import { db } from "../../config/db.ts";
+import { reviewCollection } from "../review/review.model.ts";
+import type { UserWithApplication } from "../seller/seller.model.ts";
 import type { AuthUser } from "../identity/auth.guard.ts";
-import type {
-    ActivityItem,
-    AdminOverview,
-    AdminProfile,
-    ApplicationDecision,
-    CategoryShare,
-    ProductDecision,
-    RegistrationMonth,
-    RevenueMonth,
-    ServiceResult,
+import {
+    ACCOUNT_STATUSES,
+    ROLES,
+    type AccountStatus,
+    type FieldIssue,
+    type Role,
+    type UserDetails,
+    type UserRow,
+    type UsersPage,
+    type ActivityItem,
+    type AdminOverview,
+    type AdminProfile,
+    type ApplicationDecision,
+    type CategoryShare,
+    type ProductDecision,
+    type RegistrationMonth,
+    type RevenueMonth,
+    type ServiceResult,
 } from "./admin.model.ts";
 
 /* ---------- Rules ---------- */
@@ -318,4 +329,269 @@ async function getProfile(admin: AuthUser): Promise<ServiceResult<AdminProfile>>
     };
 }
 
-export default { getOverview, getProfile };
+/* ---------- User management ---------- */
+
+const USERS_PAGE_SIZE = 10;
+const sessionCollection = db.collection("session");
+
+const fail = (status: number, code: string, message: string, details?: FieldIssue[]): ServiceResult<never> => ({
+    ok: false,
+    status,
+    code,
+    message,
+    ...(details ? { details } : {}),
+});
+const invalid = (details: FieldIssue[]) => fail(400, "VALIDATION_ERROR", "Some fields are invalid.", details);
+const escapeRegex = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+const parseUserId = (id: string) => (/^[a-f0-9]{24}$/i.test(id) ? new ObjectId(id) : null);
+/** Better Auth may store `session.userId` as an ObjectId or a string; match both. */
+const sessionsOf = (id: ObjectId) => ({ userId: { $in: [id, String(id)] } });
+
+function toRow(user: UserWithApplication): UserRow {
+    return {
+        id: String(user._id),
+        name: user.name,
+        email: user.email,
+        image: user.image ?? null,
+        role: user.role,
+        status: user.status === "blocked" ? "blocked" : "active",
+        createdAt: user.createdAt,
+        application: user.sellerApplication?.status ?? null,
+    };
+}
+
+/**
+ * GET /api/v1/admin/users?search=&role=&status=&page= — newest accounts first.
+ * `search` matches name or email; every filter works with the others and with paging.
+ */
+async function listUsers(query: Record<string, unknown>): Promise<ServiceResult<UsersPage>> {
+    const issues: FieldIssue[] = [];
+    for (const key of Object.keys(query)) {
+        if (!["search", "role", "status", "page"].includes(key)) issues.push({ field: key, code: "UNKNOWN_FIELD", message: "Unknown query parameter." });
+    }
+
+    const search = typeof query.search === "string" ? query.search.trim() : "";
+    if (query.search !== undefined && typeof query.search !== "string") issues.push({ field: "search", code: "INVALID_FIELD", message: "search must be text." });
+    if (search.length > 100) issues.push({ field: "search", code: "INVALID_FIELD", message: "search can be at most 100 characters." });
+
+    const role = query.role === undefined || query.role === "" ? undefined : query.role;
+    if (role !== undefined && !ROLES.includes(role as Role)) issues.push({ field: "role", code: "INVALID_FIELD", message: `role must be one of: ${ROLES.join(", ")}.` });
+
+    const status = query.status === undefined || query.status === "" ? undefined : query.status;
+    if (status !== undefined && !ACCOUNT_STATUSES.includes(status as AccountStatus)) {
+        issues.push({ field: "status", code: "INVALID_FIELD", message: `status must be one of: ${ACCOUNT_STATUSES.join(", ")}.` });
+    }
+
+    let page = 1;
+    if (query.page !== undefined && query.page !== "") {
+        page = Number(query.page);
+        if (!Number.isInteger(page) || page < 1 || page > 10_000) {
+            issues.push({ field: "page", code: "INVALID_FIELD", message: "page must be a whole number of 1 or more." });
+        }
+    }
+    if (issues.length > 0) return invalid(issues);
+
+    const filter: Filter<UserWithApplication> = {};
+    if (search) {
+        const pattern = new RegExp(escapeRegex(search), "i");
+        filter.$or = [{ name: pattern }, { email: pattern }];
+    }
+    if (role) filter.role = role as Role;
+    if (status === "blocked") filter.status = "blocked";
+    // Accounts written before `status` existed count as active.
+    if (status === "active") filter.status = { $ne: "blocked" };
+
+    const [items, total, countRows] = await Promise.all([
+        userCollection
+            .find(filter)
+            .sort({ createdAt: -1, _id: -1 })
+            .skip((page - 1) * USERS_PAGE_SIZE)
+            .limit(USERS_PAGE_SIZE)
+            .toArray(),
+        userCollection.countDocuments(filter),
+        userCollection
+            .aggregate<{ _id: { role: Role; blocked: boolean }; count: number }>([
+                { $group: { _id: { role: "$role", blocked: { $eq: ["$status", "blocked"] } }, count: { $sum: 1 } } },
+            ])
+            .toArray(),
+    ]);
+
+    const counts = { all: 0, buyer: 0, seller: 0, admin: 0, blocked: 0 };
+    for (const row of countRows) {
+        counts.all += row.count;
+        if (ROLES.includes(row._id.role)) counts[row._id.role] += row.count;
+        if (row._id.blocked) counts.blocked += row.count;
+    }
+
+    return {
+        ok: true,
+        data: {
+            items: items.map(toRow),
+            meta: { total, page, pageSize: USERS_PAGE_SIZE, totalPages: Math.max(1, Math.ceil(total / USERS_PAGE_SIZE)) },
+            counts,
+        },
+    };
+}
+
+/** GET /api/v1/admin/users/:id — account, seller application, buying and selling activity. */
+async function getUser(id: string, admin: AuthUser): Promise<ServiceResult<UserDetails>> {
+    const _id = parseUserId(id);
+    const user = _id === null ? null : await userCollection.findOne({ _id });
+    if (user === null || _id === null) return fail(404, "NOT_FOUND", "User not found.");
+    const userId = String(_id);
+
+    const [buyingRows, reviews, productRows, sellingRows, sessions] = await Promise.all([
+        orderCollection
+            .aggregate<{ orders: number; spent: number }>([
+                { $match: { buyerId: userId, status: "paid" } },
+                { $group: { _id: null, orders: { $sum: 1 }, spent: { $sum: "$total.amount" } } },
+            ])
+            .toArray(),
+        reviewCollection.countDocuments({ buyerId: userId }),
+        productCollection
+            .aggregate<{ _id: ProductStatus; count: number }>([
+                { $match: { sellerId: userId, deletedAt: null } },
+                { $group: { _id: "$status", count: { $sum: 1 } } },
+            ])
+            .toArray(),
+        orderCollection
+            .aggregate<{ sales: number; earnings: number }>([
+                { $match: { status: "paid", "items.sellerId": userId } },
+                { $unwind: "$items" },
+                { $match: { "items.sellerId": userId } },
+                {
+                    $group: {
+                        _id: null,
+                        sales: { $sum: 1 },
+                        earnings: {
+                            $sum: {
+                                $ifNull: [
+                                    "$items.sellerEarning.amount",
+                                    { $subtract: ["$items.priceSnapshot.amount", { $round: [{ $multiply: ["$items.priceSnapshot.amount", COMMISSION_RATE] }, 0] }] },
+                                ],
+                            },
+                        },
+                    },
+                },
+            ])
+            .toArray(),
+        sessionCollection
+            .find({ ...sessionsOf(_id), expiresAt: { $gt: new Date() } }, { projection: { updatedAt: 1, createdAt: 1 } })
+            .sort({ updatedAt: -1 })
+            .toArray(),
+    ]);
+
+    const productCount = Object.fromEntries(productRows.map((row) => [row._id, row.count])) as Partial<Record<ProductStatus, number>>;
+    const app = user.sellerApplication ?? null;
+    const extra = user as typeof user & { phone?: string | null; bio?: string | null };
+    const latest = sessions[0] as { updatedAt?: Date; createdAt?: Date } | undefined;
+
+    return {
+        ok: true,
+        data: {
+            ...toRow(user),
+            phone: extra.phone ?? null,
+            bio: extra.bio ?? null,
+            updatedAt: user.updatedAt,
+            lastActiveAt: latest ? (latest.updatedAt ?? latest.createdAt ?? null) : null,
+            activeSessions: sessions.length,
+            isSelf: userId === admin.userId,
+            sellerApplication: app
+                ? {
+                      storeName: app.storeName,
+                      status: app.status,
+                      submittedAt: app.submittedAt,
+                      reviewedAt: app.reviewedAt,
+                      rejectionReason: app.rejectionReason,
+                  }
+                : null,
+            buying: { orders: buyingRows[0]?.orders ?? 0, spent: money(buyingRows[0]?.spent ?? 0), reviews },
+            selling: {
+                products: productRows.reduce((sum, row) => sum + row.count, 0),
+                approved: productCount.approved ?? 0,
+                pending: productCount.pending ?? 0,
+                sales: sellingRows[0]?.sales ?? 0,
+                earnings: money(sellingRows[0]?.earnings ?? 0),
+            },
+        },
+    };
+}
+
+/** The one field a body may carry, checked against its allowed values. */
+function readOnly<T extends string>(body: unknown, field: string, allowed: T[]): { value?: T; issues: FieldIssue[] } {
+    if (typeof body !== "object" || body === null || Array.isArray(body)) {
+        return { issues: [{ field: "", code: "INVALID_BODY", message: "Body must be a JSON object." }] };
+    }
+    const record = body as Record<string, unknown>;
+    const issues: FieldIssue[] = Object.keys(record)
+        .filter((key) => key !== field)
+        .map((key) => ({ field: key, code: "UNKNOWN_FIELD", message: "Unknown field." }));
+    const value = record[field];
+    if (typeof value !== "string" || !allowed.includes(value as T)) {
+        issues.push({ field, code: "INVALID_FIELD", message: `${field} must be one of: ${allowed.join(", ")}.` });
+        return { issues };
+    }
+    return { value: value as T, issues };
+}
+
+/** True when `userId` is the only admin who isn't blocked. */
+async function isLastActiveAdmin(userId: ObjectId): Promise<boolean> {
+    const others = await userCollection.countDocuments({ role: "admin", status: { $ne: "blocked" }, _id: { $ne: userId } });
+    return others === 0;
+}
+
+/**
+ * PATCH /api/v1/admin/users/:id/role { role } — buyer, seller or admin.
+ * Admins can't change their own role, and the last active admin can't be demoted.
+ */
+async function changeRole(id: string, body: unknown, admin: AuthUser): Promise<ServiceResult<UserRow>> {
+    const { value: role, issues } = readOnly(body, "role", ROLES);
+    if (issues.length > 0 || role === undefined) return invalid(issues);
+
+    const _id = parseUserId(id);
+    const user = _id === null ? null : await userCollection.findOne({ _id });
+    if (user === null || _id === null) return fail(404, "NOT_FOUND", "User not found.");
+
+    if (String(_id) === admin.userId) return fail(403, "SELF_CHANGE", "You can't change your own role. Ask another admin.");
+    if (user.role === role) return { ok: true, data: toRow(user) };
+    if (user.role === "admin" && user.status !== "blocked" && (await isLastActiveAdmin(_id))) {
+        return fail(409, "LAST_ADMIN", "This is the only active admin. Make someone else an admin first.");
+    }
+
+    // The role in the filter makes two admins changing the same account at once fail instead of overwriting.
+    const updated = await userCollection.findOneAndUpdate(
+        { _id, role: user.role },
+        { $set: { role, updatedAt: new Date() } },
+        { returnDocument: "after" }
+    );
+    if (updated === null) return fail(409, "CONFLICT", "This account was changed by someone else. Reload and try again.");
+    return { ok: true, data: toRow(updated) };
+}
+
+/**
+ * PATCH /api/v1/admin/users/:id/status { status } — block or unblock.
+ * Blocking ends every session at once; the sign-in hook and verifyToken keep them out until unblocked.
+ */
+async function changeStatus(id: string, body: unknown, admin: AuthUser): Promise<ServiceResult<UserRow>> {
+    const { value: status, issues } = readOnly(body, "status", ACCOUNT_STATUSES);
+    if (issues.length > 0 || status === undefined) return invalid(issues);
+
+    const _id = parseUserId(id);
+    const user = _id === null ? null : await userCollection.findOne({ _id });
+    if (user === null || _id === null) return fail(404, "NOT_FOUND", "User not found.");
+
+    if (status === "blocked") {
+        if (String(_id) === admin.userId) return fail(403, "SELF_CHANGE", "You can't block your own account.");
+        if (user.role === "admin" && (await isLastActiveAdmin(_id))) {
+            return fail(409, "LAST_ADMIN", "This is the only active admin and can't be blocked.");
+        }
+    }
+
+    const updated = await userCollection.findOneAndUpdate({ _id }, { $set: { status, updatedAt: new Date() } }, { returnDocument: "after" });
+    if (updated === null) return fail(404, "NOT_FOUND", "User not found.");
+    if (status === "blocked") await sessionCollection.deleteMany(sessionsOf(_id));
+
+    return { ok: true, data: toRow(updated) };
+}
+
+export default { getOverview, getProfile, listUsers, getUser, changeRole, changeStatus };

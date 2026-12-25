@@ -9,3 +9,8 @@ adminRouter.use(verifyToken, verifyAdmin);
 
 adminRouter.get("/overview", adminController.getOverview);
 adminRouter.get("/profile", adminController.getProfile);
+
+adminRouter.get("/users", adminController.listUsers);
+adminRouter.get("/users/:id", adminController.getUser);
+adminRouter.patch("/users/:id/role", adminController.changeRole);
+adminRouter.patch("/users/:id/status", adminController.changeStatus);

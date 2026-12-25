@@ -8,10 +8,17 @@ import type { Money } from "../catalog/catalog.model.ts";
 
 /* ---------- Service result ---------- */
 
+export interface FieldIssue {
+    field: string;
+    code: string;
+    message: string;
+}
+
 export interface ServiceError {
     status: number;
     code: string;
     message: string;
+    details?: FieldIssue[];
 }
 
 export type ServiceResult<T> = { ok: true; data: T } | ({ ok: false } & ServiceError);
@@ -110,4 +117,61 @@ export interface AdminProfile {
     waiting: { products: number; applications: number };
     /** Every admin account, so this one can see who else moderates. */
     team: { id: string; name: string; image: string | null; joinedAt: Date }[];
+}
+
+/* ---------- User management ---------- */
+
+export type Role = "buyer" | "seller" | "admin";
+export type AccountStatus = "active" | "blocked";
+export const ROLES: Role[] = ["buyer", "seller", "admin"];
+export const ACCOUNT_STATUSES: AccountStatus[] = ["active", "blocked"];
+
+export interface PageMeta {
+    total: number;
+    page: number;
+    totalPages: number;
+    pageSize: number;
+}
+
+/** One row of the User Management table (brief: Name, Email, Role, Account Status, Registration Date). */
+export interface UserRow {
+    id: string;
+    name: string;
+    email: string;
+    image: string | null;
+    role: Role;
+    status: AccountStatus;
+    createdAt: Date;
+    /** Set for anyone who applied to sell. */
+    application: "pending" | "approved" | "rejected" | null;
+}
+
+/** GET /api/v1/admin/users — `meta` is sent beside `data`. */
+export interface UsersPage {
+    items: UserRow[];
+    meta: PageMeta;
+    /** Counts for the filter tabs, over every account. */
+    counts: { all: number; buyer: number; seller: number; admin: number; blocked: number };
+}
+
+/** GET /api/v1/admin/users/:id — View Details. */
+export interface UserDetails extends UserRow {
+    phone: string | null;
+    bio: string | null;
+    updatedAt: Date;
+    /** Newest session activity; null when they have never signed in or were signed out. */
+    lastActiveAt: Date | null;
+    activeSessions: number;
+    isSelf: boolean;
+    sellerApplication: {
+        storeName: string;
+        status: "pending" | "approved" | "rejected";
+        submittedAt: Date;
+        reviewedAt: Date | null;
+        rejectionReason: string | null;
+    } | null;
+    /** What they did as a buyer: paid orders only. */
+    buying: { orders: number; spent: Money; reviews: number };
+    /** What they did as a seller; zeros for accounts that never sold. */
+    selling: { products: number; approved: number; pending: number; sales: number; earnings: Money };
 }

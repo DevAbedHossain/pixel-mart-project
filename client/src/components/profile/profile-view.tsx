@@ -6,6 +6,7 @@ import { BadgeCheck, CalendarDays, Mail, ShieldCheck, UserRound } from "lucide-r
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
+import { AdminActivityStats, AdminRecentAndTeam, WaitingCard, useAdminRecord, type AdminRecordState } from "@/components/profile/admin-record";
 import { PasswordCard } from "@/components/profile/password-card";
 import { ProfileForm, valuesOf, type ProfileValues } from "@/components/profile/profile-form";
 import { SellerListings, SellerPreview, useSellerPublic } from "@/components/profile/seller-public";
@@ -15,16 +16,29 @@ import { isHttpUrl } from "@/lib/validation";
 
 const ROLE_LABEL = { buyer: "Buyer", seller: "Seller", admin: "Admin" } as const;
 
-/** My Profile for buyers and sellers (brief: /dashboard/buyer/profile, /dashboard/seller/profile). */
+/** My Profile for every role: /dashboard/buyer/profile, /dashboard/seller/profile and /dashboard/admin/profile. */
 export function ProfileView() {
   const { data: session } = authClient.useSession();
   const user = session?.user as SessionUser | undefined;
 
   if (!user) return <ProfileSkeleton />;
+  if (user.role === "admin") return <AdminProfile key={user.id} user={user} />;
   return <ProfileLayout key={user.id} user={user} />;
 }
 
-function ProfileLayout({ user }: { user: SessionUser }) {
+/** Admins get their moderation record around the same form. */
+function AdminProfile({ user }: { user: SessionUser }) {
+  const { load, retry } = useAdminRecord();
+  return (
+    <div className="space-y-8">
+      <AdminActivityStats load={load} retry={retry} />
+      <ProfileLayout user={user} admin={load} />
+      <AdminRecentAndTeam load={load} />
+    </div>
+  );
+}
+
+function ProfileLayout({ user, admin }: { user: SessionUser; admin?: AdminRecordState }) {
   // Lives here so the account card and public preview show unsaved changes.
   const [values, setValues] = useState<ProfileValues>(() => valuesOf(user));
   const role = user.role ?? "buyer";
@@ -39,7 +53,9 @@ function ProfileLayout({ user }: { user: SessionUser }) {
           <p className="mt-1 mb-5 text-sm text-muted-foreground">
             {role === "seller"
               ? "Shown on your public seller page and product listings. Your phone stays private to PixelMart."
-              : "Shown next to your reviews."}
+              : role === "admin"
+                ? "Seen by the PixelMart team. Your phone stays private."
+                : "Shown next to your reviews."}
           </p>
           <ProfileForm user={user} values={values} onChange={setValues} />
         </section>
@@ -49,6 +65,7 @@ function ProfileLayout({ user }: { user: SessionUser }) {
       <div className="order-first space-y-6 lg:sticky lg:top-24 lg:order-none">
         <AccountCard user={user} values={values} compact={role === "seller"} />
         {role === "buyer" && <SellCard />}
+        {admin && <WaitingCard load={admin} />}
       </div>
     </div>
   );

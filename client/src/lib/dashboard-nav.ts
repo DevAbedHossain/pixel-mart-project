@@ -49,6 +49,7 @@ export const dashboardNav: Record<Role, DashboardNavItem[]> = {
     { label: "Orders", href: "/dashboard/admin/orders", icon: ClipboardList, description: "All orders, searchable by order ID or buyer email." },
     { label: "Payments", href: "/dashboard/admin/payments", icon: CreditCard, description: "Verified payments, searchable by transaction ID." },
     { label: "Reviews", href: "/dashboard/admin/reviews", icon: MessageSquareText, description: "Moderate product reviews." },
+    { label: "Profile", href: "/dashboard/admin/profile", icon: UserRound, description: "Your account details and moderation record." },
   ],
 };
 

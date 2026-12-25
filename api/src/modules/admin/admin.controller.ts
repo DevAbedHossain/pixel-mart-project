@@ -1,7 +1,7 @@
 import type { Request, Response } from "express";
 import type { AuthUser } from "../identity/auth.guard.ts";
 import adminService from "./admin.service.ts";
-import type { ServiceResult } from "./admin.model.ts";
+import type { ServiceResult, UsersPage } from "./admin.model.ts";
 
 function requestIdOf(res: Response): string {
     return typeof res.locals?.requestId === "string" ? res.locals.requestId : "req_unknown";
@@ -12,7 +12,12 @@ function sendResult<T>(res: Response, result: ServiceResult<T>): void {
     if (!result.ok) {
         res.status(result.status).send({
             success: false,
-            error: { code: result.code, message: result.message, requestId: requestIdOf(res) },
+            error: {
+                code: result.code,
+                message: result.message,
+                ...(result.details ? { details: result.details } : {}),
+                requestId: requestIdOf(res),
+            },
         });
         return;
     }
@@ -26,7 +31,33 @@ async function getOverview(req: Request, res: Response): Promise<void> {
 
 /** GET /api/v1/admin/profile — the signed-in admin's account and moderation activity. */
 async function getProfile(req: Request, res: Response): Promise<void> {
-    sendResult(res, await adminService.getProfile(res.locals.authUser as AuthUser));
+    sendResult(res, await adminService.getProfile(authUserOf(res)));
 }
 
-export default { getOverview, getProfile };
+const authUserOf = (res: Response) => res.locals.authUser as AuthUser;
+const idOf = (req: Request) => String(req.params.id);
+
+/** GET /api/v1/admin/users?search=&role=&status=&page= — `meta` sits beside `data` like every paged list. */
+async function listUsers(req: Request, res: Response): Promise<void> {
+    const result: ServiceResult<UsersPage> = await adminService.listUsers(req.query as Record<string, unknown>);
+    if (!result.ok) return sendResult(res, result);
+    const { meta, ...data } = result.data;
+    res.send({ success: true, data, meta });
+}
+
+/** GET /api/v1/admin/users/:id — View Details. */
+async function getUser(req: Request, res: Response): Promise<void> {
+    sendResult(res, await adminService.getUser(idOf(req), authUserOf(res)));
+}
+
+/** PATCH /api/v1/admin/users/:id/role — Change Role. */
+async function changeRole(req: Request, res: Response): Promise<void> {
+    sendResult(res, await adminService.changeRole(idOf(req), req.body, authUserOf(res)));
+}
+
+/** PATCH /api/v1/admin/users/:id/status — Block and Unblock. */
+async function changeStatus(req: Request, res: Response): Promise<void> {
+    sendResult(res, await adminService.changeStatus(idOf(req), req.body, authUserOf(res)));
+}
+
+export default { getOverview, getProfile, listUsers, getUser, changeRole, changeStatus };

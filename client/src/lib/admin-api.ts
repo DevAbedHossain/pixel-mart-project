@@ -40,3 +40,94 @@ export interface AdminOverview {
 }
 
 export const getAdminOverview = () => apiFetch<AdminOverview>("/admin/overview");
+
+/* ---------- Profile ---------- */
+
+export type AdminActivityItem = {
+  kind: "product" | "application";
+  id: string;
+  title: string;
+  subtitle: string;
+  decision: "approved" | "rejected" | "archived";
+  at: string;
+};
+
+export interface AdminProfile {
+  account: { id: string; name: string; email: string; image: string | null; phone: string | null; bio: string | null; createdAt: string };
+  activity: {
+    products: { reviewed: number; approved: number; rejected: number; archived: number };
+    applications: { reviewed: number; approved: number; rejected: number };
+    lastActiveAt: string | null;
+  };
+  recent: AdminActivityItem[];
+  waiting: { products: number; applications: number };
+  team: { id: string; name: string; image: string | null; joinedAt: string }[];
+}
+
+export const getAdminProfile = () => apiFetch<AdminProfile>("/admin/profile");
+
+/* ---------- User management ---------- */
+
+export type UserRole = "buyer" | "seller" | "admin";
+export type AccountStatus = "active" | "blocked";
+export const USER_ROLES: UserRole[] = ["buyer", "seller", "admin"];
+export const ROLE_NAME: Record<UserRole, string> = { buyer: "Buyer", seller: "Seller", admin: "Admin" };
+
+export interface UserRow {
+  id: string;
+  name: string;
+  email: string;
+  image: string | null;
+  role: UserRole;
+  status: AccountStatus;
+  createdAt: string;
+  application: "pending" | "approved" | "rejected" | null;
+}
+
+export interface UsersData {
+  items: UserRow[];
+  counts: { all: number; buyer: number; seller: number; admin: number; blocked: number };
+}
+
+export interface UserDetails extends UserRow {
+  phone: string | null;
+  bio: string | null;
+  updatedAt: string;
+  lastActiveAt: string | null;
+  activeSessions: number;
+  isSelf: boolean;
+  sellerApplication: {
+    storeName: string;
+    status: "pending" | "approved" | "rejected";
+    submittedAt: string;
+    reviewedAt: string | null;
+    rejectionReason: string | null;
+  } | null;
+  buying: { orders: number; spent: Money; reviews: number };
+  selling: { products: number; approved: number; pending: number; sales: number; earnings: Money };
+}
+
+export interface UsersQuery {
+  search?: string;
+  role?: UserRole;
+  status?: AccountStatus;
+  page: number;
+}
+
+export function getUsers(query: UsersQuery) {
+  const params = new URLSearchParams();
+  if (query.search) params.set("search", query.search);
+  if (query.role) params.set("role", query.role);
+  if (query.status) params.set("status", query.status);
+  if (query.page > 1) params.set("page", String(query.page));
+  const text = params.toString();
+  return apiFetch<UsersData>(`/admin/users${text ? `?${text}` : ""}`);
+}
+
+export const getUser = (id: string) => apiFetch<UserDetails>(`/admin/users/${encodeURIComponent(id)}`);
+
+export const changeUserRole = (id: string, role: UserRole) =>
+  apiFetch<UserRow>(`/admin/users/${encodeURIComponent(id)}/role`, { method: "PATCH", body: JSON.stringify({ role }) });
+
+export const changeUserStatus = (id: string, status: AccountStatus) =>
+  apiFetch<UserRow>(`/admin/users/${encodeURIComponent(id)}/status`, { method: "PATCH", body: JSON.stringify({ status }) });
