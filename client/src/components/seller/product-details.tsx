@@ -248,8 +248,8 @@ function Fact({ label, children }: { label: string; children: React.ReactNode })
   );
 }
 
-/** The private file link: hidden until asked for, never shown to buyers. */
-function PrivateFile({ url }: { url: string }) {
+/** The private file link: hidden until asked for, never shown to buyers. Also used on the admin product page. */
+export function PrivateFile({ url, note = "Only you and admins can see this. Buyers get a short-lived download link." }: { url: string; note?: string }) {
   const [shown, setShown] = useState(false);
   const [copied, setCopied] = useState(false);
 
@@ -258,9 +258,7 @@ function PrivateFile({ url }: { url: string }) {
       <h3 id="file-heading" className="flex items-center gap-2 font-sans text-base font-semibold tracking-normal">
         <FileLock2 className="size-4 text-primary" aria-hidden /> Private file link
       </h3>
-      <p className="mt-1 text-xs text-muted-foreground">
-        Only you and admins can see this. Buyers get a short-lived download link.
-      </p>
+      <p className="mt-1 text-xs text-muted-foreground">{note}</p>
       <p className="mt-3 rounded-lg bg-muted px-3 py-2 font-mono text-xs break-all">{shown ? url : "•".repeat(28)}</p>
       <div className="mt-2 flex gap-2">
         <Button type="button" variant="outline" size="sm" onClick={() => setShown((v) => !v)} aria-pressed={shown}>

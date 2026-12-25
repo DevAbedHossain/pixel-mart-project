@@ -186,7 +186,9 @@ function Ready({ data }: { data: Overview }) {
                     <Image src={product.thumbnail} alt="" fill sizes="56px" className="object-cover" />
                   </span>
                   <div className="min-w-0 flex-1">
-                    <p className="truncate text-sm font-medium">{product.name}</p>
+                    <Link href={`${ADMIN}/products/${product.id}`} className="block truncate text-sm font-medium hover:underline">
+                      {product.name}
+                    </Link>
                     <p className="mt-0.5 truncate text-xs text-muted-foreground">by {product.sellerName}</p>
                   </div>
                   <Waiting since={product.submittedAt} />

@@ -120,6 +120,19 @@ export interface UserProfileDoc {
 
 export const userCollection = db.collection<UserProfileDoc>("user");
 
+/* ---------- Admin product management ---------- */
+
+/** What an admin sees: the managed view plus who last moderated it and when. */
+export interface AdminProductView extends ManagedProductView {
+    reviewedBy: { id: string; name: string } | null;
+    reviewedAt: Date | null;
+}
+
+/** GET /products/admin: one page plus a count per status for the filter tabs. */
+export interface AdminProductsPage extends Paged<AdminProductView> {
+    counts: Record<"all" | ProductStatus, number>;
+}
+
 /* ---------- Public catalog ---------- */
 
 export const CATALOG_SORTS = ["newest", "price_asc", "price_desc", "best_selling"] as const;

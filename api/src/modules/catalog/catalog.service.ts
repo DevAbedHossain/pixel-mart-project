@@ -9,6 +9,8 @@ import {
     PRODUCT_STATUSES,
     productCollection,
     userCollection,
+    type AdminProductsPage,
+    type AdminProductView,
     type CatalogItem,
     type CatalogQuery,
     type CatalogSort,
@@ -911,8 +913,29 @@ async function deleteProduct(id: string, user: AuthUser): Promise<ServiceResult<
 
 /* ---------- Admin: product management ---------- */
 
-/** GET /api/v1/products/admin — every product (any status) with search by name and a status filter. */
-async function listAllProducts(rawQuery: Record<string, unknown>): Promise<ServiceResult<Paged<ManagedProductView>>> {
+/** Adds the moderating admin's name to each product (one lookup for the whole page). */
+async function toAdminViews(products: Product[]): Promise<AdminProductView[]> {
+    const ids = [...new Set(products.map((product) => product.reviewedBy).filter((id): id is string => Boolean(id)))]
+        .map(parseId)
+        .filter((id): id is ObjectId => id !== null);
+    const reviewers = ids.length ? await userCollection.find({ _id: { $in: ids } }, { projection: { name: 1 } }).toArray() : [];
+    const nameOf = new Map(reviewers.map((user) => [String(user._id), user.name]));
+
+    return products.map((product) => {
+        const name = product.reviewedBy ? nameOf.get(product.reviewedBy) : undefined;
+        return {
+            ...toManagedView(product),
+            reviewedBy: product.reviewedBy && name ? { id: product.reviewedBy, name } : null,
+            reviewedAt: product.reviewedAt ?? null,
+        };
+    });
+}
+
+/**
+ * GET /api/v1/products/admin — every product (any status), searchable by product or seller name.
+ * Pending products come oldest first (longest wait first); other tabs newest first.
+ */
+async function listAllProducts(rawQuery: Record<string, unknown>): Promise<ServiceResult<AdminProductsPage>> {
     const issues: ValidationIssue[] = [];
     rejectUnknownKeys(rawQuery, ["page", "limit", "status", "q"], issues);
     const page = parseWholeNumber(rawQuery.page, "page", DEFAULT_PAGE, issues);
@@ -924,27 +947,54 @@ async function listAllProducts(rawQuery: Record<string, unknown>): Promise<Servi
     }
     if (issues.length > 0) return invalid(issues, "Some query parameters are invalid.");
 
-    const filter: Filter<Product> = {
-        deletedAt: null,
-        ...(status ? { status } : {}),
-        ...(q ? { name: { $regex: escapeRegex(q), $options: "i" } } : {}),
+    const pattern = q ? { $regex: escapeRegex(q), $options: "i" } : null;
+    // Tab counts follow the search but not the status, so each tab shows what it would list.
+    const searchFilter: Filter<Product> = { deletedAt: null, ...(pattern ? { $or: [{ name: pattern }, { sellerName: pattern }] } : {}) };
+    const filter: Filter<Product> = { ...searchFilter, ...(status ? { status } : {}) };
+
+    const [rows, total, byStatus] = await Promise.all([
+        productCollection
+            .find(filter)
+            .sort(status === "pending" ? { updatedAt: 1, _id: 1 } : { createdAt: -1, _id: -1 })
+            .skip((page - 1) * limit)
+            .limit(limit)
+            .toArray(),
+        productCollection.countDocuments(filter),
+        productCollection
+            .aggregate<{ _id: ProductStatus; count: number }>([{ $match: searchFilter }, { $group: { _id: "$status", count: { $sum: 1 } } }])
+            .toArray(),
+    ]);
+
+    const counts = { all: 0, pending: 0, approved: 0, rejected: 0, archived: 0 };
+    for (const row of byStatus) {
+        counts[row._id] = row.count;
+        counts.all += row.count;
+    }
+
+    return {
+        ok: true,
+        data: {
+            items: await toAdminViews(rows),
+            meta: { total, page, totalPages: Math.ceil(total / limit), pageSize: limit },
+            counts,
+        },
     };
-    return { ok: true, data: await pagedManaged(filter, page, limit) };
 }
 
 /** GET /api/v1/products/admin/:id */
-async function getAnyProduct(id: string): Promise<ServiceResult<ManagedProductView>> {
+async function getAnyProduct(id: string): Promise<ServiceResult<AdminProductView>> {
     const _id = parseId(id);
     const product = _id === null ? null : await productCollection.findOne({ _id, deletedAt: null });
     if (product === null) return fail(404, "NOT_FOUND", "Product not found.");
-    return { ok: true, data: toManagedView(product) };
+    const [view] = await toAdminViews([product]);
+    return { ok: true, data: view! };
 }
 
 /**
  * PATCH /api/v1/products/:id/status — an admin approves, rejects (reason required) or archives.
  * Nobody can approve a product they are the seller of.
  */
-async function moderateProduct(id: string, body: unknown, admin: AuthUser): Promise<ServiceResult<ManagedProductView>> {
+async function moderateProduct(id: string, body: unknown, admin: AuthUser): Promise<ServiceResult<AdminProductView>> {
     const issues: ValidationIssue[] = [];
     const record = isRecord(body) ? body : {};
     if (!isRecord(body)) issues.push({ field: "", code: "INVALID_BODY", message: "Body must be a JSON object." });
@@ -994,7 +1044,8 @@ async function moderateProduct(id: string, body: unknown, admin: AuthUser): Prom
     );
     if (updated === null) return fail(409, "CONFLICT", "This product was changed by someone else. Reload and try again.");
 
-    return { ok: true, data: toManagedView(updated) };
+    const [view] = await toAdminViews([updated]);
+    return { ok: true, data: view! };
 }
 
 export default {

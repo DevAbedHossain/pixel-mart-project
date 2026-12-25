@@ -1,6 +1,7 @@
 /** Browser-side calls for the Admin Dashboard. Every endpoint is admin-only on the API. */
 import type { Money } from "@/lib/api";
 import { apiFetch } from "@/lib/client-api";
+import type { ManagedProduct, ProductStatus } from "@/lib/seller-api";
 
 export interface RevenueMonth {
   month: string;
@@ -182,3 +183,52 @@ export function getApplications(query: ApplicationsQuery) {
 
 export const decideApplication = (userId: string, decision: { status: "approved" } | { status: "rejected"; reason: string }) =>
   apiFetch<Applicant>(`/seller-applications/${encodeURIComponent(userId)}`, { method: "PATCH", body: JSON.stringify(decision) });
+
+/* ---------- Product management ---------- */
+
+export interface AdminProduct extends ManagedProduct {
+  seller: { id: string; name: string };
+  reviewedBy: { id: string; name: string } | null;
+  reviewedAt: string | null;
+}
+
+export interface AdminProductsData {
+  items: AdminProduct[];
+  counts: Record<"all" | ProductStatus, number>;
+}
+
+export interface AdminProductsQuery {
+  search?: string;
+  status?: ProductStatus;
+  page: number;
+}
+
+export function getAdminProducts(query: AdminProductsQuery) {
+  const params = new URLSearchParams();
+  if (query.status) params.set("status", query.status);
+  if (query.search) params.set("q", query.search);
+  if (query.page > 1) params.set("page", String(query.page));
+  const text = params.toString();
+  return apiFetch<AdminProductsData>(`/products/admin${text ? `?${text}` : ""}`);
+}
+
+export const getAdminProduct = (id: string) => apiFetch<AdminProduct>(`/products/admin/${encodeURIComponent(id)}`);
+
+export type ModerationTarget = "approved" | "rejected" | "archived";
+
+/** Moves the API allows from each status (mirrors ADMIN_TRANSITIONS on the server). */
+export const PRODUCT_MOVES: Record<ProductStatus, ModerationTarget[]> = {
+  pending: ["approved", "rejected", "archived"],
+  approved: ["rejected", "archived"],
+  rejected: ["approved", "archived"],
+  archived: ["approved"],
+};
+
+export const moderateProduct = (id: string, status: ModerationTarget, reason?: string) =>
+  apiFetch<AdminProduct>(`/products/${encodeURIComponent(id)}/status`, {
+    method: "PATCH",
+    body: JSON.stringify(status === "rejected" ? { status, reason } : { status }),
+  });
+
+export const deleteAnyProduct = (id: string) =>
+  apiFetch<{ id: string }>(`/products/${encodeURIComponent(id)}`, { method: "DELETE" });

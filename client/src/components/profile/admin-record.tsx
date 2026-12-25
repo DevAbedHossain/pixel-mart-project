@@ -174,7 +174,7 @@ function DecisionRow({ item }: { item: AdminActivityItem }) {
   const decision = DECISION[item.decision];
   const Icon = decision.icon;
   const KindIcon = item.kind === "product" ? Package : Store;
-  const href = item.kind === "product" ? `${ADMIN}/products` : `${ADMIN}/sellers`;
+  const href = item.kind === "product" ? `${ADMIN}/products/${item.id}` : `${ADMIN}/sellers?status=all`;
 
   return (
     <li className="flex items-center gap-3 px-5 py-3.5 sm:px-6">

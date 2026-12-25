@@ -20,14 +20,14 @@ function sendError(res: Response, error: ServiceError): void {
     });
 }
 
-/** Sends `{ success, data }`, or `{ success, data: { items }, meta }` for paginated results. */
+/** Sends `{ success, data }`, or `{ success, data: { items, ...extras }, meta }` for paginated results. */
 function sendResult<T>(res: Response, result: ServiceResult<T>, status = 200): void {
     if (!result.ok) return sendError(res, result);
 
     const data = result.data as unknown;
     if (typeof data === "object" && data !== null && "items" in data && "meta" in data) {
-        const { items, meta } = data as { items: unknown; meta: unknown };
-        res.status(status).send({ success: true, data: { items }, meta });
+        const { meta, ...rest } = data as { meta: unknown };
+        res.status(status).send({ success: true, data: rest, meta });
         return;
     }
     res.status(status).send({ success: true, data });
