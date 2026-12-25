@@ -17,8 +17,6 @@ const PAYMENT: Record<PaymentRecordStatus, { label: string; tone: Tone }> = {
   cancelled: { label: "Cancelled", tone: "muted" },
 };
 
-export const ORDER_STATUS_LABEL = Object.fromEntries(Object.entries(ORDER).map(([key, value]) => [key, value.label])) as Record<AdminOrderStatus, string>;
-
 export function AdminOrderBadge({ status }: { status: AdminOrderStatus }) {
   return <StatusPill {...ORDER[status]} />;
 }
