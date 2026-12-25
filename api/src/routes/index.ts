@@ -10,6 +10,7 @@ import { purchaseRouter } from '../modules/purchase/purchase.route.ts';
 import { salesRouter } from '../modules/sales/sales.route.ts';
 import { adminRouter } from '../modules/admin/admin.route.ts';
 import { assistantRouter } from '../modules/assistant/assistant.route.ts';
+import { faqRouter } from '../modules/faq/faq.route.ts';
 
 const router = Router();
 
@@ -41,5 +42,6 @@ router.use('/purchases', purchaseRouter);
 router.use('/sales', salesRouter);
 router.use('/admin', adminRouter);
 router.use('/assistant', assistantRouter);
+router.use('/faq', faqRouter);
 
 export default router;

@@ -12,6 +12,8 @@ export interface AssistantReply {
   /** Real, approved products only: the API drops anything the model invents. */
   products: ProductCard[];
   followUps: string[];
+  /** FAQ entries the answer came from. */
+  faqs: { id: string; question: string }[];
 }
 
 /** The API accepts the last 10 turns; user messages are at most 500 characters. */

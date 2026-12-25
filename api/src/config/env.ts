@@ -31,6 +31,8 @@ export const env = {
     // Gemini (AI product assistant). Without a key the assistant answers 503 and the rest of the API works.
     gemini_api_key: getEnvValue('GEMINI_API_KEY'),
     gemini_model: getEnvValue('GEMINI_MODEL', 'gemini-3.8-flash'),
+    // Used when the main model is overloaded, out of quota or too slow. Empty turns the backup off.
+    gemini_fallback_model: getEnvValue('GEMINI_FALLBACK_MODEL', 'gemini-flash-lite-latest'),
 };
 
 for (const [name, value] of [

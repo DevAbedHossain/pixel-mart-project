@@ -3,7 +3,7 @@
 import Image from "next/image";
 import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
-import { AlertTriangle, ArrowUp, Loader2, RotateCcw, Sparkles, Star, X } from "lucide-react";
+import { AlertTriangle, ArrowUp, BookOpen, Loader2, RotateCcw, Sparkles, Star, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import type { ProductCard } from "@/lib/api";
 import { ASSISTANT_HISTORY, ASSISTANT_MESSAGE_MAX, askAssistant, type AssistantTurn } from "@/lib/assistant-api";
@@ -13,7 +13,7 @@ import { cn } from "@/lib/utils";
 
 type Message =
   | { id: string; role: "user"; content: string }
-  | { id: string; role: "assistant"; content: string; products: ProductCard[]; followUps: string[] };
+  | { id: string; role: "assistant"; content: string; products: ProductCard[]; followUps: string[]; faqs?: { id: string; question: string }[] };
 
 type Status = { kind: "idle" } | { kind: "waiting" } | { kind: "error"; message: string };
 
@@ -79,7 +79,14 @@ export function AssistantChat({ userId, name, role }: { userId: string; name: st
       setStatus({ kind: "error", message: result.message });
       return;
     }
-    setMessages([...history, { id: newId(), role: "assistant", content: result.data.reply, products: result.data.products, followUps: result.data.followUps }]);
+    setMessages([...history, {
+        id: newId(),
+        role: "assistant",
+        content: result.data.reply,
+        products: result.data.products,
+        followUps: result.data.followUps,
+        faqs: result.data.faqs ?? [],
+      }]);
     setStatus({ kind: "idle" });
   }
 
@@ -166,6 +173,14 @@ export function AssistantChat({ userId, name, role }: { userId: string; name: st
               ) : (
                 <div key={message.id} className="space-y-2">
                   <Bubble side="assistant">{message.content}</Bubble>
+                  {message.faqs && message.faqs.length > 0 && (
+                    <p className="flex items-start gap-1.5 pl-1 text-xs text-muted-foreground">
+                      <BookOpen className="mt-0.5 size-3.5 shrink-0" aria-hidden />
+                      <span>
+                        From the FAQ: {message.faqs.map((faq) => faq.question).join(" · ")}
+                      </span>
+                    </p>
+                  )}
                   {message.products.length > 0 && (
                     <ul className="space-y-2" aria-label="Recommended products">
                       {message.products.map((product) => (

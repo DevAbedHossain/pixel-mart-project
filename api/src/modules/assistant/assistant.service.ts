@@ -2,6 +2,8 @@ import type { Filter } from "mongodb";
 import { env } from "../../config/env.ts";
 import type { AuthUser } from "../identity/auth.guard.ts";
 import { productCollection, type CatalogItem, type Product } from "../catalog/catalog.model.ts";
+import { faqsFor, searchFaqs, STRONG_MATCH } from "../faq/faq.service.ts";
+import type { Faq, FaqMatch } from "../faq/faq.model.ts";
 import type { ChatMessage, ChatReply, FieldIssue, ModelAnswer, ServiceResult } from "./assistant.model.ts";
 
 /* ---------- Rules ---------- */
@@ -12,7 +14,8 @@ const ASSISTANT_MESSAGE_MAX = 2000;
 const CANDIDATES = 15;
 const MIN_MATCHES = 6;
 const MAX_PICKS = 4;
-const TIMEOUT_MS = 20_000;
+/** Per model attempt; with the backup model the user waits at most about 25 seconds. */
+const TIMEOUT_MS = 12_000;
 /** Per user: at most 15 questions in 5 minutes, so one account can't use up the Gemini quota. */
 const RATE_LIMIT = { count: 15, windowMs: 5 * 60_000 };
 
@@ -206,6 +209,11 @@ function toCard(row: CandidateRow): CatalogItem {
     };
 }
 
+/** FAQ lines for the prompt. */
+function describeFaqs(faqs: Faq[]): string {
+    return faqs.map((faq) => JSON.stringify({ id: faq.id, question: faq.question, answer: faq.answer })).join("\n");
+}
+
 /* ---------- Prompt ---------- */
 
 const ROLE_HELP: Record<AuthUser["role"], string> = {
@@ -217,7 +225,7 @@ const ROLE_HELP: Record<AuthUser["role"], string> = {
         "Admin dashboard: Overview, Users (change role, block/unblock), Seller Applications, Products (approve, reject with reason, archive, delete), Orders, Payments (SSLCommerz validation details), Reviews (remove with reason), Profile.",
 };
 
-function systemPrompt(user: AuthUser, candidates: string): string {
+function systemPrompt(user: AuthUser, candidates: string, faqs: string, likely: FaqMatch[]): string {
     return [
         "You are PixelMart Assistant, the shopping helper inside PixelMart, a marketplace for digital products (UI kits, website templates, source code, graphics, illustrations, e-books, presentation templates).",
         `You are talking to ${user.name}, who is signed in as a ${user.role}. ${ROLE_HELP[user.role]}`,
@@ -227,12 +235,18 @@ function systemPrompt(user: AuthUser, candidates: string): string {
         `- Recommend only products from the PRODUCTS list below, by their exact id, at most ${MAX_PICKS}. Never invent products, prices, features or discounts.`,
         "- If nothing in the list fits, say so honestly and suggest a broader search; return an empty productIds list.",
         "- Mention each recommended product by name with one short reason tied to the user's request (price, rating, file type, category).",
-        "- You can also answer short questions about using PixelMart and the user's dashboard. Politely decline anything unrelated to PixelMart.",
+        "- For questions about how PixelMart works (accounts, payments, refunds, downloads, reviews, selling, earnings, admin tasks), answer ONLY from the FAQ below. Keep its facts exactly (numbers, limits, page names); you may shorten it. Put the ids of the FAQ entries you used in faqIds.",
+        "- If the FAQ does not cover the question, say you don't have that information and suggest the Contact page. Never guess a policy.",
+        "- For a pure FAQ question, return an empty productIds list unless the user also asks for products.",
+        "- Politely decline anything unrelated to PixelMart.",
         "- Write plain text, no markdown, at most 90 words. Be friendly and direct.",
-        "- followUps: 2 or 3 short questions (under 7 words) the user might ask next, about products.",
+        "- followUps: 2 or 3 short questions (under 7 words) the user might ask next, about products or using PixelMart.",
         "",
         "PRODUCTS (JSON lines):",
         candidates || "(no approved products yet)",
+        "",
+        `FAQ (JSON lines)${likely.length ? `. Most likely relevant to the latest question: ${likely.map((match) => match.faq.id).join(", ")}` : ""}:`,
+        faqs,
     ].join("\n");
 }
 
@@ -241,19 +255,34 @@ const RESPONSE_SCHEMA = {
     properties: {
         reply: { type: "STRING" },
         productIds: { type: "ARRAY", items: { type: "STRING" } },
+        faqIds: { type: "ARRAY", items: { type: "STRING" } },
         followUps: { type: "ARRAY", items: { type: "STRING" } },
     },
-    required: ["reply", "productIds", "followUps"],
+    required: ["reply", "productIds", "faqIds", "followUps"],
 };
 
 /* ---------- Gemini ---------- */
 
-type GeminiResult = { ok: true; answer: ModelAnswer } | { ok: false; status: number; code: string; message: string };
+type GeminiResult = { ok: true; answer: ModelAnswer } | { ok: false; status: number; code: string; message: string; retry: boolean };
 
+const BUSY = { ok: false, status: 503, code: "AI_BUSY", message: "The assistant is busy right now. Please try again in a minute.", retry: true } as const;
+
+/**
+ * Asks the main model, and once more with the backup model (GEMINI_FALLBACK_MODEL) when the main one
+ * is overloaded (503), out of quota (429), failing (5xx) or too slow. Gemini's free models are often busy.
+ */
 async function askGemini(system: string, messages: ChatMessage[]): Promise<GeminiResult> {
+    const first = await askModel(env.gemini_model, system, messages);
+    const backup = env.gemini_fallback_model;
+    if (first.ok || !first.retry || !backup || backup === env.gemini_model) return first;
+    console.warn(`Gemini ${env.gemini_model} failed (${first.code}); trying ${backup}.`);
+    return askModel(backup, system, messages);
+}
+
+async function askModel(model: string, system: string, messages: ChatMessage[]): Promise<GeminiResult> {
     let res: Response;
     try {
-        res = await fetch(`${GEMINI_URL}/${encodeURIComponent(env.gemini_model)}:generateContent`, {
+        res = await fetch(`${GEMINI_URL}/${encodeURIComponent(model)}:generateContent`, {
             method: "POST",
             headers: { "Content-Type": "application/json", "x-goog-api-key": env.gemini_api_key },
             body: JSON.stringify({
@@ -265,15 +294,15 @@ async function askGemini(system: string, messages: ChatMessage[]): Promise<Gemin
         });
     } catch (err) {
         const timedOut = err instanceof Error && err.name === "TimeoutError";
-        console.error("Gemini request failed:", timedOut ? "timeout" : err);
-        return { ok: false, status: 504, code: "AI_TIMEOUT", message: "The assistant took too long to answer. Please try again." };
+        console.error(`Gemini ${model} request failed:`, timedOut ? "timeout" : err);
+        return { ok: false, status: 504, code: "AI_TIMEOUT", message: "The assistant took too long to answer. Please try again.", retry: true };
     }
 
     if (!res.ok) {
         // Log Gemini's reason for whoever runs the server; the user gets a short, safe message.
-        console.error(`Gemini error ${res.status}:`, (await res.text().catch(() => "")).slice(0, 500));
-        if (res.status === 429) return { ok: false, status: 503, code: "AI_BUSY", message: "The assistant is busy right now. Please try again in a minute." };
-        return { ok: false, status: 502, code: "AI_ERROR", message: "The assistant couldn't answer just now. Please try again." };
+        console.error(`Gemini ${model} error ${res.status}:`, (await res.text().catch(() => "")).slice(0, 300));
+        if (res.status === 429 || res.status === 503) return BUSY;
+        return { ok: false, status: 502, code: "AI_ERROR", message: "The assistant couldn't answer just now. Please try again.", retry: res.status >= 500 };
     }
 
     const json = (await res.json().catch(() => null)) as {
@@ -282,7 +311,7 @@ async function askGemini(system: string, messages: ChatMessage[]): Promise<Gemin
     } | null;
     const candidate = json?.candidates?.[0];
     if (json?.promptFeedback?.blockReason || candidate?.finishReason === "SAFETY") {
-        return { ok: true, answer: { reply: "I can only help with finding products and using PixelMart. What are you looking for?", productIds: [], followUps: [] } };
+        return { ok: true, answer: { reply: "I can only help with finding products and using PixelMart. What are you looking for?", productIds: [], faqIds: [], followUps: [] } };
     }
 
     const text = (candidate?.content?.parts ?? []).filter((part) => !part.thought).map((part) => part.text ?? "").join("");
@@ -294,39 +323,68 @@ async function askGemini(system: string, messages: ChatMessage[]): Promise<Gemin
             answer: {
                 reply: parsed.reply.trim(),
                 productIds: Array.isArray(parsed.productIds) ? parsed.productIds.filter((id): id is string => typeof id === "string") : [],
+                faqIds: Array.isArray(parsed.faqIds) ? parsed.faqIds.filter((id): id is string => typeof id === "string") : [],
                 followUps: Array.isArray(parsed.followUps) ? parsed.followUps.filter((q): q is string => typeof q === "string") : [],
             },
         };
     } catch {
-        console.error("Gemini returned an unreadable answer:", text.slice(0, 300));
-        return { ok: false, status: 502, code: "AI_ERROR", message: "The assistant couldn't answer just now. Please try again." };
+        console.error(`Gemini ${model} returned an unreadable answer:`, text.slice(0, 300));
+        return { ok: false, status: 502, code: "AI_ERROR", message: "The assistant couldn't answer just now. Please try again.", retry: true };
     }
 }
 
 /* ---------- Chat ---------- */
 
+const sourceOf = (faq: Faq) => ({ id: faq.id, question: faq.question });
+
 /**
- * POST /api/v1/assistant/chat { messages } — AI product recommendations (brief: AI Integration).
- * The server picks real candidate products from the catalog, Gemini chooses and explains,
- * and only ids from that candidate list are returned as product cards.
+ * When Gemini can't be used (no key, busy, timeout, per-user limit), a clear FAQ match is still
+ * answered word for word, so common questions always get a reply. Returns null if nothing fits.
+ */
+function faqFallback(matches: FaqMatch[]): ChatReply | null {
+    const [best, ...rest] = matches;
+    if (!best || best.score < STRONG_MATCH) return null;
+    return {
+        reply: best.faq.answer,
+        products: [],
+        followUps: rest.filter((match) => match.score >= STRONG_MATCH / 2).map((match) => match.faq.question).slice(0, 2),
+        faqs: [sourceOf(best.faq)],
+    };
+}
+
+/**
+ * POST /api/v1/assistant/chat { messages } — AI product recommendations and FAQ answers (brief: AI Integration).
+ * The server picks real candidate products from the catalog and the FAQ entries for the user's role;
+ * Gemini answers from them, and only ids from those lists are returned as product cards and FAQ sources.
  */
 async function chat(body: unknown, user: AuthUser): Promise<ServiceResult<ChatReply>> {
     const { messages, issues } = readMessages(body);
     if (issues.length > 0) return fail(400, "VALIDATION_ERROR", "Some fields are invalid.", issues);
 
+    const latest = messages.at(-1)!.content;
+    const faqMatches = searchFaqs(latest, user.role);
+    const fallbackOr = (status: number, code: string, message: string): ServiceResult<ChatReply> => {
+        const fallback = faqFallback(faqMatches);
+        return fallback ? { ok: true, data: fallback } : fail(status, code, message);
+    };
+
     if (!env.gemini_api_key) {
         console.warn("AI assistant: GEMINI_API_KEY is not set in api/.env.");
-        return fail(503, "AI_NOT_CONFIGURED", "The AI assistant isn't available right now. Please try again later.");
+        return fallbackOr(503, "AI_NOT_CONFIGURED", "The AI assistant isn't available right now. Please try again later.");
     }
-    if (!allow(user.userId)) return fail(429, "TOO_MANY_REQUESTS", "You've asked a lot in a short time. Please wait a few minutes.");
+    if (!allow(user.userId)) return fallbackOr(429, "TOO_MANY_REQUESTS", "You've asked a lot in a short time. Please wait a few minutes.");
 
+    const roleFaqs = faqsFor(user.role);
     const candidates = await findCandidates(messages);
-    const result = await askGemini(systemPrompt(user, describe(candidates)), messages);
-    if (!result.ok) return fail(result.status, result.code, result.message);
+    const result = await askGemini(systemPrompt(user, describe(candidates), describeFaqs(roleFaqs), faqMatches), messages);
+    if (!result.ok) return fallbackOr(result.status, result.code, result.message);
 
     // Keep only ids we actually offered, in the model's order, without duplicates.
     const byId = new Map(candidates.map((row) => [String(row._id), row]));
     const picks = [...new Set(result.answer.productIds)].filter((id) => byId.has(id)).slice(0, MAX_PICKS);
+    // Same for FAQ sources: only entries this role was shown.
+    const faqById = new Map(roleFaqs.map((faq) => [faq.id, faq]));
+    const sources = [...new Set(result.answer.faqIds)].filter((id) => faqById.has(id)).slice(0, 2);
 
     return {
         ok: true,
@@ -334,6 +392,7 @@ async function chat(body: unknown, user: AuthUser): Promise<ServiceResult<ChatRe
             reply: result.answer.reply.slice(0, 1200),
             products: picks.map((id) => toCard(byId.get(id)!)),
             followUps: result.answer.followUps.map((q) => q.trim()).filter(Boolean).slice(0, 3),
+            faqs: sources.map((id) => sourceOf(faqById.get(id)!)),
         },
     };
 }

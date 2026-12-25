@@ -1,8 +1,8 @@
 import type { CatalogItem } from "../catalog/catalog.model.ts";
 
 /*
- * No collection of its own: the assistant reads approved products and asks
- * Gemini to choose among them. Conversations are not stored.
+ * No collection of its own: the assistant reads approved products and the FAQ
+ * (modules/faq) and asks Gemini to answer from them. Conversations are not stored.
  */
 
 /* ---------- Service result ---------- */
@@ -40,11 +40,14 @@ export interface ChatReply {
     products: CatalogItem[];
     /** Short follow-up questions the user can tap. */
     followUps: string[];
+    /** FAQ entries the answer is based on, shown as "From the FAQ". */
+    faqs: { id: string; question: string }[];
 }
 
 /** What Gemini must return (enforced with a JSON response schema). */
 export interface ModelAnswer {
     reply: string;
     productIds: string[];
+    faqIds: string[];
     followUps: string[];
 }
